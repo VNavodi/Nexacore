@@ -59,6 +59,7 @@ public class SecurityConfig {
                 ).permitAll()
                 .requestMatchers(
                     "/api/v1/products/**",
+                    "/api/v1/vendors/**",
                     "/api/v1/inventory/**",
                     "/api/v1/invoices/**",
                     "/api/v1/purchase-orders/**",
