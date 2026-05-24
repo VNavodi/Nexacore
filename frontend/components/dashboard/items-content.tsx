@@ -22,7 +22,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
 import {
   Dialog,
@@ -140,7 +139,7 @@ export function ItemsContent() {
 
   useEffect(() => {
     // Initial table hydration from backend API
-    void loadProducts(false)
+    void Promise.resolve().then(() => loadProducts(false))
 
     // Check sync status visibility
     const checkSyncVisibility = () => {
@@ -154,12 +153,6 @@ export function ItemsContent() {
     window.addEventListener("syncSettingsChanged", checkSyncVisibility)
     return () => window.removeEventListener("syncSettingsChanged", checkSyncVisibility)
   }, [])
-
-  const getStockStatus = (stockOnHand: number, reorderLevel: number) => {
-    if (stockOnHand <= 0) return "Out of Stock"
-    if (reorderLevel > stockOnHand) return "Low Stock"
-    return "In Stock"
-  }
 
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {

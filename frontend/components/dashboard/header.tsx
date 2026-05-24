@@ -17,11 +17,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { clearAuthSession } from "@/lib/auth-fetch"
 import { fetchUserProfileFromServer, getInitials, getUserProfile, USER_PROFILE_UPDATED_EVENT } from "@/lib/user-profile"
 
-interface HeaderProps {
-  sidebarCollapsed?: boolean
-}
-
-export function Header({ sidebarCollapsed }: HeaderProps) {
+export function Header() {
   const router = useRouter()
   const [fullName, setFullName] = useState("")
   const [companyName, setCompanyName] = useState("")

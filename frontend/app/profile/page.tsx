@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react"
 import {
-  User,
   Mail,
   Building,
   Camera,
@@ -28,13 +27,13 @@ export default function ProfilePage() {
 
   useEffect(() => {
     let isMounted = true
-    const profile = getUserProfile()
-    if (isMounted) {
+    void Promise.resolve(getUserProfile()).then((profile) => {
+      if (!isMounted) return
       setFullName(profile.fullName)
       setEmail(profile.email)
       setPhoneNumber(profile.phoneNumber)
       setCompanyName(profile.companyName)
-    }
+    })
 
     void fetchUserProfileFromServer().then((serverProfile) => {
       if (!isMounted || !serverProfile) return

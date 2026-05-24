@@ -23,4 +23,13 @@ export default defineConfig([
       ...reactHooks.configs.recommended.rules,
     },
   },
+  {
+    // Copied shadcn/ui library code: keep it as published.
+    files: ["components/ui/**", "hooks/**"],
+    rules: {
+      "@typescript-eslint/no-unused-vars": "off",
+      "react-hooks/purity": "off",
+      "react-hooks/set-state-in-effect": "off",
+    },
+  },
 ])

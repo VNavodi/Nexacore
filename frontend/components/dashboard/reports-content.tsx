@@ -3,32 +3,18 @@
 import { useEffect, useState } from "react"
 import { ReportAPI, SalesSummaryResponse } from "@/lib/api/reportAPI"
 import { toast } from "sonner"
-import { cn } from "@/lib/utils"
 import {
-  Calendar,
   Download,
-  ChevronDown,
   FileText,
   BarChart3,
-  Users,
-  Receipt,
   FileSpreadsheet,
   TrendingUp,
-  DollarSign,
   Package,
-  PieChart,
-  Box,
-  AlertTriangle,
-  CreditCard,
-  ChevronRight,
-  TrendingDown,
 } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Progress } from "@/components/ui/progress"
 import {
   Table,
   TableBody,
@@ -46,17 +32,11 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart"
-import { Bar, BarChart, XAxis, YAxis, Pie, PieChart as RechartsPieChart, Cell, ResponsiveContainer } from "recharts"
+import { Bar, BarChart, XAxis, YAxis } from "recharts"
 
 // Sample data for other reports
 
@@ -93,29 +73,6 @@ const weeklyProfitData = [
   { day: "Sun", cost: 37000, profit: 18000 },
 ]
 
-const categoryData = [
-  { name: "Apparel", value: 40, color: "#3b82f6" },
-  { name: "Electronics", value: 24, color: "#10b981" },
-  { name: "Accessories", value: 14, color: "#f59e0b" },
-  { name: "Other", value: 22, color: "#ef4444" },
-]
-
-const lowStockItems = [
-  { item: "Cotton T-Shirt", sku: "SKU-014", stock: 4, status: "Critical" },
-  { item: "Denim Jeans", sku: "SKU-023", stock: 11, status: "Low" },
-  { item: "Polo Shirt", sku: "SKU-045", stock: 7, status: "Critical" },
-  { item: "Casual Shorts", sku: "SKU-031", stock: 18, status: "Low" },
-  { item: "Summer Dress", sku: "SKU-009", stock: 22, status: "OK" },
-]
-
-const topSellingItems = [
-  { item: "Rice 5kg", sales: 4200, progress: 85 },
-  { item: "Milk 1L", sales: 3380, progress: 70 },
-  { item: "USB cable", sales: 2740, progress: 55 },
-  { item: "Bread loaf", sales: 2190, progress: 45 },
-  { item: "Orange juice", sales: 1600, progress: 30 },
-]
-
 const profitChartConfig = {
   cost: {
     label: "Revenue (Cost part)",
@@ -149,12 +106,6 @@ export function ReportsContent() {
   const [salesSummary, setSalesSummary] = useState<SalesSummaryResponse[]>([])
   const [period, setPeriod] = useState("this-month")
 
-  useEffect(() => {
-    if (activeTab === "sales-summary") {
-      loadSalesSummary()
-    }
-  }, [activeTab])
-
   const loadSalesSummary = async () => {
     setIsSalesLoading(true)
     try {
@@ -166,6 +117,12 @@ export function ReportsContent() {
       setIsSalesLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (activeTab === "sales-summary") {
+      void Promise.resolve().then(loadSalesSummary)
+    }
+  }, [activeTab])
 
   const chartData = salesSummary.map(item => ({
     name: new Date(item.date).toLocaleDateString('en-US', { weekday: 'short' }),

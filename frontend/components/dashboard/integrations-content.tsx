@@ -7,7 +7,6 @@ import {
   Key, 
   Webhook, 
   ExternalLink, 
-  CheckCircle2, 
   AlertCircle, 
   ShieldCheck,
   Zap,
@@ -24,16 +23,17 @@ import { Separator } from "@/components/ui/separator"
 
 export function IntegrationsContent() {
   const [webhookUrl] = useState("https://yourapi.com/api/v1/sales/webhook")
-  const [secretKey, setSecretKey] = useState("sk_live_51pX9v..." + Math.random().toString(36).substring(7))
+  const [secretKey, setSecretKey] = useState(() => "sk_live_51pX9v..." + Math.random().toString(36).substring(7))
   const [isConnecting, setIsConnecting] = useState(false)
   const [isConnected, setIsConnected] = useState(true)
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(true)
 
   useEffect(() => {
-    const savedSync = localStorage.getItem("nexacore_auto_sync_enabled")
-    if (savedSync !== null) {
-      setAutoSyncEnabled(savedSync === "true")
-    }
+    void Promise.resolve(localStorage.getItem("nexacore_auto_sync_enabled")).then((savedSync) => {
+      if (savedSync !== null) {
+        setAutoSyncEnabled(savedSync === "true")
+      }
+    })
   }, [])
 
   const handleSyncToggle = (checked: boolean) => {
