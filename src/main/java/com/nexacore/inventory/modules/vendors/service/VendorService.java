@@ -1,5 +1,6 @@
 package com.nexacore.inventory.modules.vendors.service;
 
+import com.nexacore.inventory.modules.shared.exception.NotFoundException;
 import com.nexacore.inventory.modules.vendors.dto.VendorRequest;
 import com.nexacore.inventory.modules.vendors.dto.VendorResponse;
 import com.nexacore.inventory.modules.vendors.dto.VendorSuppliedProductRequest;
@@ -33,7 +34,7 @@ public class VendorService {
     @Transactional(readOnly = true)
     public VendorResponse getVendorById(Long id) {
         Vendor vendor = vendorRepository.findByIdWithSuppliedProducts(id)
-            .orElseThrow(() -> new RuntimeException("Vendor not found with id: " + id));
+            .orElseThrow(() -> new NotFoundException("Vendor not found with id: " + id));
         return toResponse(vendor);
     }
 
@@ -58,7 +59,7 @@ public class VendorService {
     @Transactional
     public VendorResponse updateVendor(Long id, VendorRequest request) {
         Vendor vendor = vendorRepository.findByIdWithSuppliedProducts(id)
-            .orElseThrow(() -> new RuntimeException("Vendor not found with id: " + id));
+            .orElseThrow(() -> new NotFoundException("Vendor not found with id: " + id));
 
         vendor.setCompanyName(request.companyName().trim());
         vendor.setPhone(trimToNull(request.phone()));
@@ -77,7 +78,7 @@ public class VendorService {
     @Transactional
     public void deleteVendor(Long id) {
         if (!vendorRepository.existsById(id)) {
-            throw new RuntimeException("Vendor not found with id: " + id);
+            throw new NotFoundException("Vendor not found with id: " + id);
         }
         vendorRepository.deleteById(id);
     }

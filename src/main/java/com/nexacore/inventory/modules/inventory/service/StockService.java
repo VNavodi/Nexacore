@@ -1,5 +1,6 @@
 package com.nexacore.inventory.modules.inventory.service;
 
+import com.nexacore.inventory.modules.shared.exception.NotFoundException;
 import com.nexacore.inventory.modules.inventory.model.Product;
 import com.nexacore.inventory.modules.inventory.repository.ProductRepository;
 import com.nexacore.inventory.modules.inventory.dto.StockAdjustmentRequest;
@@ -26,7 +27,7 @@ public class StockService {
         }
 
         Product product = productRepository.findBySku(request.sku())
-            .orElseThrow(() -> new RuntimeException("Product not found with sku: " + request.sku()));
+            .orElseThrow(() -> new NotFoundException("Product not found with sku: " + request.sku()));
 
         int currentStock = product.getStockOnHand() == null ? 0 : product.getStockOnHand();
         int delta = calculateDelta(request.operation(), request.quantity());

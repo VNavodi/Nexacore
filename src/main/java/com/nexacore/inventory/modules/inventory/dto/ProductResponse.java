@@ -1,5 +1,6 @@
 package com.nexacore.inventory.modules.inventory.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 public record ProductResponse(
@@ -7,8 +8,8 @@ public record ProductResponse(
         String sku,
         String name,
         String category,
-        Double costPrice,
-        Double sellingPrice,
+        BigDecimal costPrice,
+        BigDecimal sellingPrice,
         Integer reorderLevel,
         Integer stockOnHand,
         LocalDateTime createdAt,

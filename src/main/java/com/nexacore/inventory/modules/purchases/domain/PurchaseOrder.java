@@ -17,6 +17,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -65,14 +66,14 @@ public class PurchaseOrder {
     @Column(nullable = false)
     private PurchaseOrderStatus status;
 
-    @Column(name = "subtotal", nullable = false)
-    private Double subtotal;
+    @Column(name = "subtotal", nullable = false, precision = 15, scale = 2)
+    private BigDecimal subtotal;
 
-    @Column(name = "tax", nullable = false)
-    private Double tax;
+    @Column(name = "tax", nullable = false, precision = 15, scale = 2)
+    private BigDecimal tax;
 
-    @Column(name = "grand_total", nullable = false)
-    private Double grandTotal;
+    @Column(name = "grand_total", nullable = false, precision = 15, scale = 2)
+    private BigDecimal grandTotal;
 
     @CreationTimestamp
     @Column(name = "created_at")

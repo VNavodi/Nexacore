@@ -12,4 +12,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     List<Product> findByCategory(String category);
     Optional<Product> findBySku(String sku);
     List<Product> findByStockOnHandLessThan(Integer threshold);
+
+    boolean existsBySku(String sku);
+
+    boolean existsBySkuAndIdNot(String sku, Long id);
 }

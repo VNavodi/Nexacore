@@ -1,5 +1,6 @@
 package com.nexacore.inventory.modules.integrations.application;
 
+import com.nexacore.inventory.modules.shared.exception.NotFoundException;
 import com.nexacore.inventory.modules.integrations.domain.StockReservation;
 import com.nexacore.inventory.modules.integrations.infrastructure.StockReservationRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -46,7 +47,7 @@ public class StockReservationService {
     @Transactional
     public StockReservation confirmReservation(Long reservationId, Long internalOrderId) {
         StockReservation reservation = stockReservationRepository.findById(reservationId)
-            .orElseThrow(() -> new RuntimeException("Reservation not found: " + reservationId));
+            .orElseThrow(() -> new NotFoundException("Reservation not found: " + reservationId));
 
         log.info("Confirming reservation {} for internal order {}", reservationId, internalOrderId);
         reservation.setStatus("CONFIRMED");
@@ -58,7 +59,7 @@ public class StockReservationService {
     @Transactional
     public void releaseReservation(Long reservationId, String reason) {
         StockReservation reservation = stockReservationRepository.findById(reservationId)
-            .orElseThrow(() -> new RuntimeException("Reservation not found: " + reservationId));
+            .orElseThrow(() -> new NotFoundException("Reservation not found: " + reservationId));
 
         log.info("Releasing reservation {}: {}", reservationId, reason);
         reservation.setStatus("RELEASED");

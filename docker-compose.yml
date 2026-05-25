@@ -8,6 +8,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://nexacore-db:5432/inventorydb
       SPRING_DATASOURCE_USERNAME: nexacore
       SPRING_DATASOURCE_PASSWORD: nexacore123
+      NEXACORE_JWT_SECRET: ${NEXACORE_JWT_SECRET:-}
     depends_on:
       nexacore-db:
         condition: service_healthy

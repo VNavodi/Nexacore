@@ -23,11 +23,8 @@ import {
 } from "@/components/ui/dialog"
 import { FieldGroup, Field, FieldLabel } from "@/components/ui/field"
 import { toast } from "sonner"
-import { authFetch, getAuthHeaders } from "@/lib/auth-fetch"
-
-const SALES_API_BASE_URLS = process.env.NEXT_PUBLIC_API_URL
-  ? [process.env.NEXT_PUBLIC_API_URL]
-  : ["http://localhost:8081/api", "http://localhost:8080/api"]
+import { apiRequest } from "@/lib/api/client"
+import { ProductAPI } from "@/lib/api/productAPI"
 
 interface InvoiceItem {
   id: string
@@ -56,19 +53,8 @@ interface InvoiceRecord {
   }[]
 }
 
-async function fetchInvoicesWithAuth(baseUrls: string[]): Promise<InvoiceRecord[]> {
-  for (const baseUrl of baseUrls) {
-    try {
-      const response = await authFetch(`${baseUrl}/v1/invoices`, {
-        method: "GET",
-        headers: getAuthHeaders(),
-      })
-      if (response.ok) return response.json()
-    } catch {
-      // try next base URL
-    }
-  }
-  return []
+function fetchInvoices() {
+  return apiRequest<InvoiceRecord[]>("/invoices", { errorMessage: "Failed to load invoice list" })
 }
 
 export function SalesContent() {
@@ -90,40 +76,6 @@ export function SalesContent() {
     }, 0)
   }, [])
 
-  const postInvoiceWithFallback = async (payload: unknown) => {
-    let lastResponse: Response | null = null
-    let lastError: Error | null = null
-
-    for (let i = 0; i < SALES_API_BASE_URLS.length; i++) {
-      const baseUrl = SALES_API_BASE_URLS[i]
-      try {
-        const response = await authFetch(`${baseUrl}/v1/invoices`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...getAuthHeaders(),
-          },
-          body: JSON.stringify(payload),
-        })
-        lastResponse = response
-
-        const shouldRetry =
-          i < SALES_API_BASE_URLS.length - 1 &&
-          !process.env.NEXT_PUBLIC_API_URL &&
-          (response.status === 403 || response.status >= 500)
-
-        if (shouldRetry) continue
-        return response
-      } catch (error) {
-        lastError = error instanceof Error ? error : new Error("Network request failed")
-        if (i === SALES_API_BASE_URLS.length - 1) break
-      }
-    }
-
-    if (lastResponse) return lastResponse
-    throw lastError ?? new Error("Unable to reach invoice API")
-  }
-
   const [invoiceItems, setInvoiceItems] = useState<InvoiceItem[]>([])
   const [invoiceRecords, setInvoiceRecords] = useState<InvoiceRecord[]>([])
   const [isLoadingInvoices, setIsLoadingInvoices] = useState(true)
@@ -140,7 +92,7 @@ export function SalesContent() {
   const loadInvoices = async () => {
     setIsLoadingInvoices(true)
     try {
-      const data = await fetchInvoicesWithAuth(SALES_API_BASE_URLS)
+      const data = await fetchInvoices()
       setInvoiceRecords(data)
     } catch {
       toast.error("Failed to load invoice list")
@@ -151,7 +103,7 @@ export function SalesContent() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void fetchInvoicesWithAuth(SALES_API_BASE_URLS)
+      void fetchInvoices()
         .then((data) => setInvoiceRecords(data))
         .catch(() => toast.error("Failed to load invoice list"))
         .finally(() => setIsLoadingInvoices(false))
@@ -187,37 +139,20 @@ export function SalesContent() {
     if (!sku.trim()) return
 
     try {
-      // Find the best API URL to use
-      let productData = null
-      for (const baseUrl of SALES_API_BASE_URLS) {
-        try {
-          const response = await authFetch(`${baseUrl}/v1/products/sku/${sku}`, {
-            headers: getAuthHeaders(),
-          })
-          if (response.ok) {
-            productData = await response.json()
-            break
-          }
-        } catch {
-          // try next
+      const productData = await ProductAPI.getProductBySku(sku.trim())
+      setInvoiceItems(prev => prev.map(item => {
+        if (item.id !== id) return item
+        const updated = {
+          ...item,
+          itemName: productData.name,
+          unitPrice: productData.sellingPrice
         }
-      }
-
-      if (productData) {
-        setInvoiceItems(prev => prev.map(item => {
-          if (item.id !== id) return item
-          const updated = {
-            ...item,
-            itemName: productData.name,
-            unitPrice: productData.sellingPrice
-          }
-          const sub = updated.qty * updated.unitPrice
-          updated.lineTotal = sub - sub * (updated.discount / 100)
-          return updated
-        }))
-      }
+        const sub = updated.qty * updated.unitPrice
+        updated.lineTotal = sub - sub * (updated.discount / 100)
+        return updated
+      }))
     } catch (error) {
-      console.error("Error fetching product by SKU:", error)
+      toast.error(error instanceof Error ? error.message : "Product not found")
     }
   }
 
@@ -237,28 +172,27 @@ export function SalesContent() {
     }
 
     try {
-      const response = await postInvoiceWithFallback({
-        customerName,
-        invoiceNumber,
-        invoiceDate,
-        subtotal: subtotalBeforeDiscount,
-        grandTotal,
-        items: invoiceItems.map(({ skuNumber, itemName, qty, unitPrice, discount, lineTotal }) => ({
-          skuNumber, itemName, qty, unitPrice, discount, lineTotal,
-        })),
+      await apiRequest("/invoices", {
+        method: "POST",
+        errorMessage: "Failed to save invoice.",
+        body: {
+          customerName,
+          invoiceNumber,
+          invoiceDate,
+          subtotal: subtotalBeforeDiscount,
+          grandTotal,
+          items: invoiceItems.map(({ skuNumber, itemName, qty, unitPrice, discount, lineTotal }) => ({
+            skuNumber, itemName, qty, unitPrice, discount, lineTotal,
+          })),
+        },
       })
-      if (response.ok) {
-        toast.success("Sale confirmed!", { description: `Invoice ${invoiceNumber} saved successfully.` })
-        setCustomerName("")
-        setInvoiceNumber(getNewInvoiceNumber())
-        setInvoiceItems([])
-        await loadInvoices()
-      } else {
-        toast.error((await response.text()) || "Failed to save invoice.")
-      }
+      toast.success("Sale confirmed!", { description: `Invoice ${invoiceNumber} saved successfully.` })
+      setCustomerName("")
+      setInvoiceNumber(getNewInvoiceNumber())
+      setInvoiceItems([])
+      await loadInvoices()
     } catch (error) {
-      console.error(error)
-      toast.error("Error saving invoice.")
+      toast.error(error instanceof Error ? error.message : "Failed to save invoice.")
     }
   }
 
@@ -328,7 +262,7 @@ export function SalesContent() {
                       <Input
                         value={item.skuNumber}
                         onChange={(e) => updateInvoiceItem(item.id, "skuNumber", e.target.value)}
-                        onKeyUp={() => handleSkuBlur(item.id, item.skuNumber)}
+                        onBlur={() => handleSkuBlur(item.id, item.skuNumber)}
                         placeholder="SKU"
                       />
                     </TableCell>

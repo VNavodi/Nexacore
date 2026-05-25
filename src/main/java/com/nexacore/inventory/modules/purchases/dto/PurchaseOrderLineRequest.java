@@ -1,11 +1,12 @@
 package com.nexacore.inventory.modules.purchases.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 public record PurchaseOrderLineRequest(
     String itemName,
     Integer orderedQty,
-    Double unitCost,
+    BigDecimal unitCost,
     LocalDate expectedDate
 ) {
 }

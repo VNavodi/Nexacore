@@ -1,5 +1,6 @@
 package com.nexacore.inventory.modules.integrations.application;
 
+import com.nexacore.inventory.modules.shared.exception.NotFoundException;
 import com.nexacore.inventory.modules.integrations.domain.SyncConflict;
 import com.nexacore.inventory.modules.integrations.infrastructure.SyncConflictRepository;
 import lombok.RequiredArgsConstructor;
@@ -43,7 +44,7 @@ public class ConflictDetectionService {
 
     public SyncConflict getConflictDetail(Long conflictId) {
         return syncConflictRepository.findById(conflictId)
-            .orElseThrow(() -> new RuntimeException("Conflict not found: " + conflictId));
+            .orElseThrow(() -> new NotFoundException("Conflict not found: " + conflictId));
     }
 
     @Transactional

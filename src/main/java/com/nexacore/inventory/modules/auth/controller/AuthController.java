@@ -3,9 +3,10 @@ package com.nexacore.inventory.modules.auth.controller;
 import com.nexacore.inventory.modules.auth.dto.LoginRequest;
 import com.nexacore.inventory.modules.auth.dto.LoginResponse;
 import com.nexacore.inventory.modules.auth.dto.RegisterRequest;
+import com.nexacore.inventory.modules.auth.dto.RegistrationStatusResponse;
 import com.nexacore.inventory.modules.auth.dto.UserProfileResponse;
 import com.nexacore.inventory.modules.auth.service.AuthService;
-import org.springframework.http.HttpStatus;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,16 +30,18 @@ public class AuthController {
         return ResponseEntity.ok(authService.login(request));
     }
 
+    @GetMapping("/registration")
+    public ResponseEntity<RegistrationStatusResponse> registrationStatus() {
+        return ResponseEntity.ok(new RegistrationStatusResponse(authService.isRegistrationOpen()));
+    }
+
     @PostMapping("/register")
-    public ResponseEntity<LoginResponse> register(@RequestBody RegisterRequest request) {
+    public ResponseEntity<LoginResponse> register(@Valid @RequestBody RegisterRequest request) {
         return ResponseEntity.ok(authService.register(request));
     }
 
     @GetMapping("/me")
     public ResponseEntity<UserProfileResponse> me(Authentication authentication) {
-        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
         return ResponseEntity.ok(authService.getCurrentUserProfile(authentication.getName()));
     }
 }

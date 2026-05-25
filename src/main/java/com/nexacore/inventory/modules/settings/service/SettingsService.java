@@ -1,5 +1,6 @@
 package com.nexacore.inventory.modules.settings.service;
 
+import com.nexacore.inventory.modules.shared.exception.NotFoundException;
 import com.nexacore.inventory.modules.settings.dto.ApplicationSettingsRequest;
 import com.nexacore.inventory.modules.settings.dto.ApplicationSettingsResponse;
 import com.nexacore.inventory.modules.settings.dto.TaxRuleRequest;
@@ -60,7 +61,7 @@ public class SettingsService {
 
     public TaxRuleResponse updateTaxRule(Long id, TaxRuleRequest request) {
         TaxRule rule = taxRuleRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Tax rule not found with id: " + id));
+            .orElseThrow(() -> new NotFoundException("Tax rule not found with id: " + id));
         rule.setName(request.name());
         rule.setRate(request.rate());
         rule.setAppliesTo(request.appliesTo());
@@ -70,7 +71,7 @@ public class SettingsService {
 
     public void deleteTaxRule(Long id) {
         if (!taxRuleRepository.existsById(id)) {
-            throw new RuntimeException("Tax rule not found with id: " + id);
+            throw new NotFoundException("Tax rule not found with id: " + id);
         }
         taxRuleRepository.deleteById(id);
     }

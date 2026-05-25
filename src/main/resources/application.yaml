@@ -3,6 +3,10 @@ spring:
     exclude:
       - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   
+  config:
+    # Local secrets, shared with docker compose. See .env.example.
+    import: "optional:file:.env[.properties]"
+
   application:
     name: nexacore-inventory-api
 
@@ -26,7 +30,13 @@ spring:
     validate-on-migrate: false
 
 server:
-  port: 8080
+  port: ${SERVER_PORT:8080}
+
+app:
+  jwt:
+    secret: ${NEXACORE_JWT_SECRET:}
+  cors:
+    allowed-origins: "${NEXACORE_CORS_ORIGINS:http://localhost:*,http://127.0.0.1:*}"
 
 springdoc:
   swagger-ui:

@@ -1,5 +1,6 @@
 package com.nexacore.inventory.modules.purchases.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -17,9 +18,9 @@ public record PurchaseOrderResponse(
     String termsAndConditions,
     String status,
     Integer totalItems,
-    Double subtotal,
-    Double tax,
-    Double grandTotal,
+    BigDecimal subtotal,
+    BigDecimal tax,
+    BigDecimal grandTotal,
     LocalDateTime createdAt,
     LocalDateTime updatedAt,
     List<PurchaseOrderLineResponse> items

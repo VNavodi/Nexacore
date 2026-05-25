@@ -1,4 +1,4 @@
-import { authFetch } from "@/lib/auth-fetch"
+import { apiRequest } from "@/lib/api/client"
 
 export interface UserProfile {
   fullName: string
@@ -76,13 +76,13 @@ export async function fetchUserProfileFromServer(): Promise<UserProfile | null> 
     return null
   }
 
-  const response = await authFetch("http://localhost:8080/api/v1/auth/me")
-
-  if (!response.ok) {
+  let data: Partial<UserProfile>
+  try {
+    data = await apiRequest<Partial<UserProfile>>("/auth/me")
+  } catch {
     return null
   }
 
-  const data = await response.json()
   return saveUserProfile({
     fullName: data.fullName ?? "",
     email: data.email ?? "",

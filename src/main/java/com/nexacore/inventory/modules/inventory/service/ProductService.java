@@ -1,5 +1,7 @@
 package com.nexacore.inventory.modules.inventory.service;
 
+import com.nexacore.inventory.modules.shared.exception.ConflictException;
+import com.nexacore.inventory.modules.shared.exception.NotFoundException;
 import com.nexacore.inventory.modules.inventory.dto.ProductRequest;
 import com.nexacore.inventory.modules.inventory.model.Product;
 import com.nexacore.inventory.modules.inventory.repository.ProductRepository;
@@ -22,16 +24,16 @@ public class ProductService {
 
     public Product getProductById(Long id) {
         return productRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Product not found with id: " + id));
-    }
-
-    public Product createProduct(Product product) {
-        return productRepository.save(product);
+            .orElseThrow(() -> new NotFoundException("Product not found with id: " + id));
     }
 
     public Product createProductFromRequest(ProductRequest request) {
+        String sku = request.sku().trim();
+        if (productRepository.existsBySku(sku)) {
+            throw new ConflictException("SKU already exists: " + sku);
+        }
         Product product = Product.builder()
-                .sku(request.sku())
+                .sku(sku)
                 .name(request.name())
                 .category(request.category())
                 .costPrice(request.costPrice())
@@ -44,7 +46,11 @@ public class ProductService {
 
     public Product updateProduct(Long id, ProductRequest request) {
         Product existing = getProductById(id);
-        existing.setSku(request.sku());
+        String sku = request.sku().trim();
+        if (productRepository.existsBySkuAndIdNot(sku, id)) {
+            throw new ConflictException("SKU already exists: " + sku);
+        }
+        existing.setSku(sku);
         existing.setName(request.name());
         existing.setCategory(request.category());
         existing.setCostPrice(request.costPrice());
@@ -55,7 +61,7 @@ public class ProductService {
     }
 
     public void deleteProduct(Long id) {
-        productRepository.deleteById(id);
+        productRepository.delete(getProductById(id));
     }
 
     public List<Product> getLowStockProducts() {
@@ -68,6 +74,6 @@ public class ProductService {
 
     public Product getBySku(String sku) {
         return productRepository.findBySku(sku)
-            .orElseThrow(() -> new RuntimeException("Product not found with sku: " + sku));
+            .orElseThrow(() -> new NotFoundException("Product not found with sku: " + sku));
     }
 }

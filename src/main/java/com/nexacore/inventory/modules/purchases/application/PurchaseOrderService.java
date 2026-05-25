@@ -1,5 +1,6 @@
 package com.nexacore.inventory.modules.purchases.application;
 
+import com.nexacore.inventory.modules.shared.exception.NotFoundException;
 import com.nexacore.inventory.modules.purchases.domain.PurchaseOrder;
 import com.nexacore.inventory.modules.purchases.domain.PurchaseOrderLine;
 import com.nexacore.inventory.modules.purchases.domain.PurchaseOrderStatus;
@@ -11,6 +12,8 @@ import com.nexacore.inventory.modules.purchases.infrastructure.PurchaseOrderRepo
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -19,6 +22,8 @@ import java.util.Locale;
 
 @Service
 public class PurchaseOrderService {
+
+    private static final BigDecimal TAX_RATE = new BigDecimal("0.10");
 
     private final PurchaseOrderRepository purchaseOrderRepository;
 
@@ -63,16 +68,18 @@ public class PurchaseOrderService {
             .supplierInstructions(safeTrim(request.supplierInstructions()))
             .termsAndConditions(safeTrim(request.termsAndConditions()))
             .status(status)
-            .subtotal(0.0)
-            .tax(0.0)
-            .grandTotal(0.0)
+            .subtotal(BigDecimal.ZERO)
+            .tax(BigDecimal.ZERO)
+            .grandTotal(BigDecimal.ZERO)
             .items(new ArrayList<>())
             .build();
 
         for (PurchaseOrderLineRequest lineRequest : requestItems) {
             String itemName = safeTrim(lineRequest.itemName());
             Integer orderedQty = lineRequest.orderedQty() == null ? 0 : lineRequest.orderedQty();
-            Double unitCost = lineRequest.unitCost() == null ? 0.0 : lineRequest.unitCost();
+            BigDecimal unitCost = lineRequest.unitCost() == null
+                ? BigDecimal.ZERO
+                : lineRequest.unitCost().setScale(2, RoundingMode.HALF_UP);
 
             if (itemName.isEmpty()) {
                 throw new IllegalArgumentException("Item name is required for all lines");
@@ -80,7 +87,7 @@ public class PurchaseOrderService {
             if (orderedQty <= 0) {
                 throw new IllegalArgumentException("Ordered quantity must be greater than 0");
             }
-            if (unitCost < 0) {
+            if (unitCost.signum() < 0) {
                 throw new IllegalArgumentException("Unit cost cannot be negative");
             }
 
@@ -96,13 +103,7 @@ public class PurchaseOrderService {
             purchaseOrder.getItems().add(line);
         }
 
-        double subtotal = purchaseOrder.getItems().stream()
-            .mapToDouble(item -> item.getOrderedQty() * item.getUnitCost())
-            .sum();
-        double tax = subtotal * 0.1;
-        purchaseOrder.setSubtotal(subtotal);
-        purchaseOrder.setTax(tax);
-        purchaseOrder.setGrandTotal(subtotal + tax);
+        applyTotals(purchaseOrder);
 
         PurchaseOrder saved = purchaseOrderRepository.save(purchaseOrder);
 
@@ -117,7 +118,7 @@ public class PurchaseOrderService {
     @Transactional
     public PurchaseOrderResponse updatePurchaseOrder(Long id, PurchaseOrderCreateRequest request) {
         PurchaseOrder existing = purchaseOrderRepository.findById(id)
-            .orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + id));
+            .orElseThrow(() -> new NotFoundException("Purchase order not found: " + id));
 
         String supplier = safeTrim(request.supplier());
         if (supplier.isEmpty()) {
@@ -147,7 +148,9 @@ public class PurchaseOrderService {
         for (PurchaseOrderLineRequest lineRequest : requestItems) {
             String itemName = safeTrim(lineRequest.itemName());
             Integer orderedQty = lineRequest.orderedQty() == null ? 0 : lineRequest.orderedQty();
-            Double unitCost = lineRequest.unitCost() == null ? 0.0 : lineRequest.unitCost();
+            BigDecimal unitCost = lineRequest.unitCost() == null
+                ? BigDecimal.ZERO
+                : lineRequest.unitCost().setScale(2, RoundingMode.HALF_UP);
 
             if (itemName.isEmpty()) {
                 throw new IllegalArgumentException("Item name is required for all lines");
@@ -155,7 +158,7 @@ public class PurchaseOrderService {
             if (orderedQty <= 0) {
                 throw new IllegalArgumentException("Ordered quantity must be greater than 0");
             }
-            if (unitCost < 0) {
+            if (unitCost.signum() < 0) {
                 throw new IllegalArgumentException("Unit cost cannot be negative");
             }
 
@@ -171,13 +174,7 @@ public class PurchaseOrderService {
             existing.getItems().add(line);
         }
 
-        double subtotal = existing.getItems().stream()
-            .mapToDouble(item -> item.getOrderedQty() * item.getUnitCost())
-            .sum();
-        double tax = subtotal * 0.1;
-        existing.setSubtotal(subtotal);
-        existing.setTax(tax);
-        existing.setGrandTotal(subtotal + tax);
+        applyTotals(existing);
 
         PurchaseOrder saved = purchaseOrderRepository.save(existing);
         return toResponse(saved);
@@ -186,7 +183,7 @@ public class PurchaseOrderService {
     @Transactional
     public void deletePurchaseOrder(Long id) {
         if (!purchaseOrderRepository.existsById(id)) {
-            throw new IllegalArgumentException("Purchase order not found: " + id);
+            throw new NotFoundException("Purchase order not found: " + id);
         }
         purchaseOrderRepository.deleteById(id);
     }
@@ -214,7 +211,7 @@ public class PurchaseOrderService {
                 line.getUnitCost(),
                 line.getExpectedDate(),
                 line.getReceivedQty(),
-                line.getOrderedQty() * line.getUnitCost()
+                lineTotal(line)
             ))
             .toList();
 
@@ -242,6 +239,20 @@ public class PurchaseOrderService {
             purchaseOrder.getUpdatedAt(),
             itemResponses
         );
+    }
+
+    private void applyTotals(PurchaseOrder purchaseOrder) {
+        BigDecimal subtotal = purchaseOrder.getItems().stream()
+            .map(this::lineTotal)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal tax = subtotal.multiply(TAX_RATE).setScale(2, RoundingMode.HALF_UP);
+        purchaseOrder.setSubtotal(subtotal);
+        purchaseOrder.setTax(tax);
+        purchaseOrder.setGrandTotal(subtotal.add(tax));
+    }
+
+    private BigDecimal lineTotal(PurchaseOrderLine line) {
+        return line.getUnitCost().multiply(BigDecimal.valueOf(line.getOrderedQty()));
     }
 
     private String safeTrim(String value) {

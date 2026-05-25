@@ -15,6 +15,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -39,10 +40,12 @@ public class Product {
     private String category;
 
     @NotNull
-    private Double costPrice;
+    @Column(precision = 15, scale = 2)
+    private BigDecimal costPrice;
 
     @NotNull
-    private Double sellingPrice;
+    @Column(precision = 15, scale = 2)
+    private BigDecimal sellingPrice;
 
     private Integer reorderLevel;
 

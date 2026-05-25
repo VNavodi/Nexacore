@@ -14,6 +14,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 @Entity
@@ -38,8 +39,8 @@ public class PurchaseOrderLine {
     @Column(name = "ordered_qty", nullable = false)
     private Integer orderedQty;
 
-    @Column(name = "unit_cost", nullable = false)
-    private Double unitCost;
+    @Column(name = "unit_cost", nullable = false, precision = 15, scale = 2)
+    private BigDecimal unitCost;
 
     @Column(name = "expected_date")
     private LocalDate expectedDate;

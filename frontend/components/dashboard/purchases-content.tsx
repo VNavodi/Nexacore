@@ -38,7 +38,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Eye } from "lucide-react"
-import { authFetch, getAuthHeaders } from "@/lib/auth-fetch"
+import { apiRequest } from "@/lib/api/client"
 
 type PurchaseOrderLine = {
   id: number
@@ -75,22 +75,6 @@ type FormLine = {
   orderedQty: number
   unitCost: number
   expectedDate: string
-}
-
-const API_BASE_URL = "http://localhost:8080/api/v1/purchase-orders"
-
-async function parseErrorMessage(response: Response, fallbackMessage: string) {
-  const text = await response.text()
-  if (!text) return fallbackMessage
-  try {
-    const parsed = JSON.parse(text)
-    if (parsed?.message && typeof parsed.message === "string") {
-      return parsed.message
-    }
-  } catch {
-    // Response is not JSON; use plain text.
-  }
-  return text
 }
 
 function getStatusBadge(status: string) {
@@ -224,16 +208,9 @@ export function PurchasesContent() {
     setIsLoading(true)
     setError("")
     try {
-      const response = await authFetch(API_BASE_URL, {
-        headers: {
-          ...getAuthHeaders(),
-        },
+      const data = await apiRequest<PurchaseOrder[]>("/purchase-orders", {
+        errorMessage: "Failed to load purchase orders",
       })
-      if (!response.ok) {
-        const message = await parseErrorMessage(response, "Failed to load purchase orders")
-        throw new Error(message)
-      }
-      const data = (await response.json()) as PurchaseOrder[]
       setPurchaseOrders(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load purchase orders")
@@ -348,16 +325,10 @@ export function PurchasesContent() {
 
     setIsSaving(true)
     try {
-      const url = isEditing && editingId ? `${API_BASE_URL}/${editingId}` : API_BASE_URL
-      const method = isEditing ? "PUT" : "POST"
-
-      const response = await authFetch(url, {
-        method,
-        headers: {
-          "Content-Type": "application/json",
-          ...getAuthHeaders(),
-        },
-        body: JSON.stringify({
+      await apiRequest(isEditing && editingId ? `/purchase-orders/${editingId}` : "/purchase-orders", {
+        method: isEditing ? "PUT" : "POST",
+        errorMessage: isEditing ? "Failed to update purchase order" : "Failed to create purchase order",
+        body: {
           supplier: supplier.trim(),
           orderDate,
           expectedDeliveryDate: expectedDeliveryDate || null,
@@ -368,13 +339,8 @@ export function PurchasesContent() {
           termsAndConditions: termsAndConditions.trim(),
           status,
           items: cleanedItems,
-        }),
+        },
       })
-
-      if (!response.ok) {
-        const message = await parseErrorMessage(response, isEditing ? "Failed to update purchase order" : "Failed to create purchase order")
-        throw new Error(message)
-      }
 
       await fetchPurchaseOrders()
       setIsNewPOModalOpen(false)
@@ -392,16 +358,10 @@ export function PurchasesContent() {
     if (!confirm("Delete this purchase order? This action cannot be undone.")) return
     setIsSaving(true)
     try {
-      const response = await authFetch(`${API_BASE_URL}/${id}`, {
+      await apiRequest(`/purchase-orders/${id}`, {
         method: "DELETE",
-        headers: {
-          ...getAuthHeaders(),
-        },
+        errorMessage: "Failed to delete purchase order",
       })
-      if (!response.ok) {
-        const message = await parseErrorMessage(response, "Failed to delete purchase order")
-        throw new Error(message)
-      }
       await fetchPurchaseOrders()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete purchase order")

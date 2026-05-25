@@ -1,10 +1,13 @@
 package com.nexacore.inventory.modules.auth.security;
 
+import com.nexacore.inventory.modules.auth.model.AppUser;
+import com.nexacore.inventory.modules.auth.repository.AppUserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -16,9 +19,11 @@ import java.util.List;
 public class JwtFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
+    private final AppUserRepository appUserRepository;
 
-    public JwtFilter(JwtUtil jwtUtil) {
+    public JwtFilter(JwtUtil jwtUtil, AppUserRepository appUserRepository) {
         this.jwtUtil = jwtUtil;
+        this.appUserRepository = appUserRepository;
     }
 
     @Override
@@ -29,11 +34,13 @@ public class JwtFilter extends OncePerRequestFilter {
 
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7);
-            if (jwtUtil.validateToken(token)) {
-                String username = jwtUtil.extractUsername(token);
-                var auth = new UsernamePasswordAuthenticationToken(username, null, List.of());
-                SecurityContextHolder.getContext().setAuthentication(auth);
-            }
+            // Read the user each time, so role changes and deactivation apply at once.
+            jwtUtil.extractUsername(token)
+                .flatMap(appUserRepository::findByUsernameIgnoreCase)
+                .filter(AppUser::isActive)
+                .ifPresent(user -> SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken(user.getUsername(), null,
+                        List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name())))));
         }
 
         filterChain.doFilter(request, response);

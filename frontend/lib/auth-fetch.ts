@@ -15,6 +15,7 @@ export function clearAuthSession() {
   }
 
   localStorage.removeItem("token")
+  localStorage.removeItem("userProfile")
   window.dispatchEvent(new Event("storage"))
   window.dispatchEvent(new CustomEvent(AUTH_SESSION_EXPIRED_EVENT))
 }
