@@ -8,6 +8,7 @@ import java.util.List;
 public record PurchaseOrderResponse(
     Long id,
     String poNumber,
+    Long vendorId,
     String supplier,
     LocalDate orderDate,
     LocalDate expectedDeliveryDate,
