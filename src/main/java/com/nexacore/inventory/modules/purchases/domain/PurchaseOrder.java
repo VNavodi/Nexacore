@@ -38,6 +38,10 @@ public class PurchaseOrder {
     @Column(name = "po_number", unique = true)
     private String poNumber;
 
+    @Column(name = "vendor_id")
+    private Long vendorId;
+
+    /** The vendor's name when the order was saved. */
     @Column(nullable = false)
     private String supplier;
 

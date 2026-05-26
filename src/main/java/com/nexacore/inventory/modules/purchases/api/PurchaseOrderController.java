@@ -3,6 +3,8 @@ package com.nexacore.inventory.modules.purchases.api;
 import com.nexacore.inventory.modules.purchases.application.PurchaseOrderService;
 import com.nexacore.inventory.modules.purchases.dto.PurchaseOrderCreateRequest;
 import com.nexacore.inventory.modules.purchases.dto.PurchaseOrderResponse;
+import com.nexacore.inventory.modules.purchases.dto.ReceiveGoodsRequest;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,13 +33,18 @@ public class PurchaseOrderController {
     }
 
     @PostMapping
-    public ResponseEntity<PurchaseOrderResponse> createPurchaseOrder(@RequestBody PurchaseOrderCreateRequest request) {
+    public ResponseEntity<PurchaseOrderResponse> createPurchaseOrder(@RequestBody @Valid PurchaseOrderCreateRequest request) {
         return ResponseEntity.status(201).body(purchaseOrderService.createPurchaseOrder(request));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<PurchaseOrderResponse> updatePurchaseOrder(@PathVariable Long id, @RequestBody PurchaseOrderCreateRequest request) {
+    public ResponseEntity<PurchaseOrderResponse> updatePurchaseOrder(@PathVariable Long id, @RequestBody @Valid PurchaseOrderCreateRequest request) {
         return ResponseEntity.ok(purchaseOrderService.updatePurchaseOrder(id, request));
+    }
+
+    @PostMapping("/{id}/receive")
+    public ResponseEntity<PurchaseOrderResponse> receiveGoods(@PathVariable Long id, @RequestBody @Valid ReceiveGoodsRequest request) {
+        return ResponseEntity.ok(purchaseOrderService.receiveGoods(id, request));
     }
 
     @DeleteMapping("/{id}")
