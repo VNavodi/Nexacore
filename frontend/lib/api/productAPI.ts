@@ -11,7 +11,8 @@ export interface ProductRequest {
   category: string;
   costPrice: number;
   sellingPrice: number;
-  openingStock: number;
+  /** Only used when the product is created. */
+  openingStock?: number;
   reorderLevel: number;
 }
 
@@ -19,7 +20,7 @@ export interface StockAdjustmentRequest {
   sku: string;
   quantity: number;
   operation: string;
-  reason?: string;
+  reason: string;
   notes?: string;
 }
 
@@ -33,8 +34,20 @@ export interface ProductResponse {
   sellingPrice: number;
   reorderLevel: number;
   stockOnHand: number;
+  active: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface StockMovement {
+  id: number;
+  type: "OPENING" | "SALE" | "SALE_CANCELLED" | "PURCHASE" | "ADJUSTMENT";
+  quantity: number;
+  stockAfter: number;
+  reference: string | null;
+  notes: string | null;
+  username: string;
+  createdAt: string;
 }
 
 export class ProductAPI {
@@ -54,8 +67,10 @@ export class ProductAPI {
     })
   }
 
-  static getAllProducts() {
-    return apiRequest<ProductResponse[]>("/products", { errorMessage: "Failed to fetch products" })
+  static getAllProducts({ includeInactive = false } = {}) {
+    return apiRequest<ProductResponse[]>(`/products?includeInactive=${includeInactive}`, {
+      errorMessage: "Failed to fetch products",
+    })
   }
 
   static getProductById(id: number) {
@@ -68,8 +83,26 @@ export class ProductAPI {
     })
   }
 
+  /** Products with history are deactivated instead of deleted. */
   static deleteProduct(id: number) {
-    return apiRequest<void>(`/products/${id}`, { method: "DELETE", errorMessage: "Failed to delete product" })
+    return apiRequest<{ deactivated: boolean }>(`/products/${id}`, {
+      method: "DELETE",
+      errorMessage: "Failed to delete product",
+    })
+  }
+
+  static setActive(id: number, active: boolean) {
+    return apiRequest<ProductResponse>(`/products/${id}/active`, {
+      method: "PATCH",
+      body: { active },
+      errorMessage: "Failed to update product",
+    })
+  }
+
+  static getMovements(id: number) {
+    return apiRequest<StockMovement[]>(`/products/${id}/movements`, {
+      errorMessage: "Failed to fetch stock history",
+    })
   }
 
   static getProductsByCategory(category: string) {

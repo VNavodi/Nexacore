@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Download, Plus, Search, Trash2 } from "lucide-react"
+import { Download, PackageCheck, Plus, Search, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -39,9 +39,13 @@ import {
 } from "@/components/ui/sheet"
 import { Eye } from "lucide-react"
 import { apiRequest } from "@/lib/api/client"
+import { ProductAPI, ProductResponse } from "@/lib/api/productAPI"
+import { VendorAPI, VendorResponse } from "@/lib/api/vendorAPI"
+import { toast } from "sonner"
 
 type PurchaseOrderLine = {
   id: number
+  productId: number | null
   itemName: string
   orderedQty: number
   unitCost: number
@@ -53,6 +57,7 @@ type PurchaseOrderLine = {
 type PurchaseOrder = {
   id: number
   poNumber: string
+  vendorId: number | null
   supplier: string
   orderDate: string
   expectedDeliveryDate: string | null
@@ -71,7 +76,11 @@ type PurchaseOrder = {
 
 type FormLine = {
   id: number
+  /** The saved line being edited, or null for a new line. */
+  lineId: number | null
+  productId: string
   itemName: string
+  receivedQty: number
   orderedQty: number
   unitCost: number
   expectedDate: string
@@ -95,7 +104,10 @@ function getStatusBadge(status: string) {
 function defaultNewLine(id: number): FormLine {
   return {
     id,
+    lineId: null,
+    productId: "",
     itemName: "",
+    receivedQty: 0,
     orderedQty: 1,
     unitCost: 0,
     expectedDate: "",
@@ -116,7 +128,12 @@ export function PurchasesContent() {
   const [selectedPurchaseOrder, setSelectedPurchaseOrder] = useState<PurchaseOrder | null>(null)
   const [isPurchaseDetailsOpen, setIsPurchaseDetailsOpen] = useState(false)
 
-  const [supplier, setSupplier] = useState("")
+  const [vendors, setVendors] = useState<VendorResponse[]>([])
+  const [products, setProducts] = useState<ProductResponse[]>([])
+  const [receivingOrder, setReceivingOrder] = useState<PurchaseOrder | null>(null)
+  const [receiveQuantities, setReceiveQuantities] = useState<Record<number, string>>({})
+
+  const [vendorId, setVendorId] = useState("")
   const [orderDate, setOrderDate] = useState(new Date().toISOString().split("T")[0])
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState("")
   const [deliveryAddress, setDeliveryAddress] = useState("")
@@ -141,13 +158,17 @@ export function PurchasesContent() {
   )
   const tax = subtotal * 0.1
   const grandTotal = subtotal + tax
+  const hasReceivedGoods = orderLines.some((line) => line.receivedQty > 0)
 
   const commitmentSummary = useMemo(() => {
     const openOrders = purchaseOrders.filter((po) => po.status !== "completed")
     const completedOrders = purchaseOrders.filter((po) => po.status === "completed")
 
     const openCommitmentValue = openOrders.reduce((sum, po) => sum + po.grandTotal, 0)
-    const openItemsCount = openOrders.reduce((sum, po) => sum + po.totalItems, 0)
+    const openItemsCount = openOrders.reduce(
+      (sum, po) => sum + po.items.reduce((lines, line) => lines + line.orderedQty - line.receivedQty, 0),
+      0
+    )
 
     const today = new Date()
     today.setHours(0, 0, 0, 0)
@@ -155,7 +176,7 @@ export function PurchasesContent() {
     in14Days.setDate(today.getDate() + 14)
 
     const upcomingDeliveries = purchaseOrders.filter((po) => {
-      if (!po.expectedDeliveryDate) return false
+      if (!po.expectedDeliveryDate || po.status === "completed") return false
       const deliveryDate = new Date(po.expectedDeliveryDate)
       deliveryDate.setHours(0, 0, 0, 0)
       return deliveryDate >= today && deliveryDate <= in14Days
@@ -222,13 +243,19 @@ export function PurchasesContent() {
   useEffect(() => {
     const timer = setTimeout(() => {
       void fetchPurchaseOrders()
+      void Promise.all([VendorAPI.getAllVendors(), ProductAPI.getAllProducts()])
+        .then(([vendorList, productList]) => {
+          setVendors(vendorList)
+          setProducts(productList)
+        })
+        .catch((err: Error) => setError(err.message))
     }, 0)
 
     return () => clearTimeout(timer)
   }, [])
 
   const addOrderLine = () => {
-    setOrderLines((current) => [...current, defaultNewLine(current.length + 1)])
+    setOrderLines((current) => [...current, defaultNewLine(Math.max(...current.map((line) => line.id)) + 1)])
   }
 
   const removeOrderLine = (id: number) => {
@@ -254,7 +281,7 @@ export function PurchasesContent() {
   }
 
   const resetForm = () => {
-    setSupplier("")
+    setVendorId("")
     setOrderDate(new Date().toISOString().split("T")[0])
     setExpectedDeliveryDate("")
     setDeliveryAddress("")
@@ -270,10 +297,65 @@ export function PurchasesContent() {
     setIsPurchaseDetailsOpen(true)
   }
 
+  const openNewModal = () => {
+    resetForm()
+    setError("")
+    setIsEditing(false)
+    setEditingId(null)
+    setIsNewPOModalOpen(true)
+  }
+
+  const selectProduct = (lineId: number, productId: string) => {
+    const product = products.find((item) => String(item.id) === productId)
+    if (!product) return
+    setOrderLines((current) =>
+      current.map((line) =>
+        line.id === lineId ? { ...line, productId, itemName: product.name, unitCost: product.costPrice } : line
+      )
+    )
+  }
+
+  const openReceiveDialog = (po: PurchaseOrder) => {
+    setError("")
+    setReceiveQuantities(
+      Object.fromEntries(po.items.map((line) => [line.id, String(line.orderedQty - line.receivedQty)]))
+    )
+    setReceivingOrder(po)
+  }
+
+  const handleReceiveGoods = async () => {
+    if (!receivingOrder) return
+    const items = receivingOrder.items
+      .map((line) => ({ lineId: line.id, quantity: Number(receiveQuantities[line.id] || 0) }))
+      .filter((item) => item.quantity !== 0)
+    if (items.length === 0 || items.some((item) => !Number.isInteger(item.quantity) || item.quantity < 0)) {
+      setError("Enter the quantity that arrived, as a whole number")
+      return
+    }
+
+    setIsSaving(true)
+    setError("")
+    try {
+      await apiRequest(`/purchase-orders/${receivingOrder.id}/receive`, {
+        method: "POST",
+        body: { items },
+        errorMessage: "Failed to receive goods",
+      })
+      toast.success(`Goods received for ${receivingOrder.poNumber}`, { description: "Stock has been updated." })
+      setReceivingOrder(null)
+      await fetchPurchaseOrders()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to receive goods")
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   const openEditModal = (po: PurchaseOrder) => {
+    setError("")
     setIsEditing(true)
     setEditingId(po.id)
-    setSupplier(po.supplier ?? "")
+    setVendorId(po.vendorId ? String(po.vendorId) : "")
     setOrderDate(po.orderDate ?? new Date().toISOString().split("T")[0])
     setExpectedDeliveryDate(po.expectedDeliveryDate ?? "")
     setDeliveryAddress(po.deliveryAddress ?? "")
@@ -285,7 +367,10 @@ export function PurchasesContent() {
       po.items && po.items.length > 0
         ? po.items.map((it, idx) => ({
             id: idx + 1,
+            lineId: it.id,
+            productId: it.productId ? String(it.productId) : "",
             itemName: it.itemName,
+            receivedQty: it.receivedQty,
             orderedQty: it.orderedQty,
             unitCost: it.unitCost,
             expectedDate: it.expectedDate ?? "",
@@ -298,22 +383,21 @@ export function PurchasesContent() {
   const handleCreatePurchaseOrder = async (status: "draft" | "ordered") => {
     setError("")
 
-    const cleanedItems = orderLines
-      .map((line) => ({
-        itemName: line.itemName.trim(),
-        orderedQty: Number(line.orderedQty),
-        unitCost: Number(line.unitCost),
-        expectedDate: line.expectedDate || null,
-      }))
-      .filter((line) => line.itemName.length > 0)
+    const cleanedItems = orderLines.map((line) => ({
+      id: line.lineId,
+      productId: Number(line.productId),
+      orderedQty: Number(line.orderedQty),
+      unitCost: Number(line.unitCost),
+      expectedDate: line.expectedDate || null,
+    }))
 
-    if (!supplier.trim()) {
-      setError("Supplier is required")
+    if (!vendorId) {
+      setError("Choose a vendor")
       return
     }
 
-    if (cleanedItems.length === 0) {
-      setError("Add at least one item")
+    if (cleanedItems.some((line) => !line.productId)) {
+      setError("Choose an item on every line")
       return
     }
 
@@ -329,7 +413,7 @@ export function PurchasesContent() {
         method: isEditing ? "PUT" : "POST",
         errorMessage: isEditing ? "Failed to update purchase order" : "Failed to create purchase order",
         body: {
-          supplier: supplier.trim(),
+          vendorId: Number(vendorId),
           orderDate,
           expectedDeliveryDate: expectedDeliveryDate || null,
           deliveryAddress: deliveryAddress.trim(),
@@ -423,7 +507,7 @@ export function PurchasesContent() {
                 <Download className="h-4 w-4 mr-2" />
                 Export CSV
               </Button>
-              <Button onClick={() => setIsNewPOModalOpen(true)}>
+              <Button onClick={openNewModal}>
                 <Plus className="h-4 w-4 mr-2" />
                 New Purchase Order
               </Button>
@@ -478,6 +562,12 @@ export function PurchasesContent() {
                     <TableCell className="text-right">${po.grandTotal.toFixed(2)}</TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-2">
+                        {(po.status === "ordered" || po.status === "partial") && (
+                          <Button variant="outline" size="sm" onClick={() => openReceiveDialog(po)}>
+                            <PackageCheck className="h-4 w-4 mr-1" />
+                            Receive
+                          </Button>
+                        )}
                         <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openPurchaseDetails(po)}>
                           <Eye className="h-4 w-4" />
                         </Button>
@@ -712,18 +802,23 @@ export function PurchasesContent() {
       <Dialog open={isNewPOModalOpen} onOpenChange={setIsNewPOModalOpen}>
         <DialogContent className="w-[96vw] max-w-6xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>New Purchase Order</DialogTitle>
+            <DialogTitle>{isEditing ? "Edit Purchase Order" : "New Purchase Order"}</DialogTitle>
           </DialogHeader>
 
           <div className="space-y-6 mt-2">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Supplier</Label>
-                <Input
-                  value={supplier}
-                  onChange={(event) => setSupplier(event.target.value)}
-                  placeholder="Enter supplier name"
-                />
+                <Label>Vendor</Label>
+                <Select value={vendorId} onValueChange={setVendorId} disabled={hasReceivedGoods}>
+                  <SelectTrigger className="w-full" aria-label="Vendor">
+                    <SelectValue placeholder={vendors.length ? "Choose a vendor" : "Add a vendor on the Vendors page first"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {vendors.map((vendor) => (
+                      <SelectItem key={vendor.id} value={String(vendor.id)}>{vendor.companyName}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
                 <Label>Order Date</Label>
@@ -770,18 +865,33 @@ export function PurchasesContent() {
                   <div key={line.id} className="rounded-md border p-3 space-y-3">
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3 items-end">
                       <div className="space-y-1 xl:col-span-2">
-                        <Label>Item Name</Label>
-                        <Input
-                          value={line.itemName}
-                          onChange={(event) => updateOrderLine(line.id, "itemName", event.target.value)}
-                          placeholder="Item name"
-                        />
+                        <Label>Item</Label>
+                        <Select
+                          value={line.productId}
+                          onValueChange={(value) => selectProduct(line.id, value)}
+                          disabled={line.receivedQty > 0}
+                        >
+                          <SelectTrigger className="w-full" aria-label="Item">
+                            <SelectValue placeholder={line.itemName ? `Choose the item for "${line.itemName}"` : "Choose an item"} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {/* An item that was deactivated later is not in the list, but must still show. */}
+                            {line.productId && !products.some((product) => String(product.id) === line.productId) && (
+                              <SelectItem value={line.productId}>{line.itemName}</SelectItem>
+                            )}
+                            {products.map((product) => (
+                              <SelectItem key={product.id} value={String(product.id)}>
+                                {product.name} ({product.sku})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
                       <div className="space-y-1">
                         <Label>Ordered Qty</Label>
                         <Input
                           type="number"
-                          min={1}
+                          min={Math.max(1, line.receivedQty)}
                           className="text-center"
                           value={line.orderedQty}
                           onChange={(event) => updateOrderLine(line.id, "orderedQty", Number(event.target.value))}
@@ -815,6 +925,7 @@ export function PurchasesContent() {
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-destructive"
+                        disabled={line.receivedQty > 0}
                         onClick={() => removeOrderLine(line.id)}
                       >
                         <Trash2 className="h-4 w-4" />
@@ -871,16 +982,60 @@ export function PurchasesContent() {
             </div>
           </div>
 
+          {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
           <div className="flex justify-end gap-2 pt-4 border-t mt-4">
             <Button variant="outline" onClick={() => setIsNewPOModalOpen(false)} disabled={isSaving}>
               Cancel
             </Button>
-            <Button variant="secondary" onClick={() => handleCreatePurchaseOrder("draft")} disabled={isSaving}>
-              Save as Draft
-            </Button>
+            {!hasReceivedGoods && (
+              <Button variant="secondary" onClick={() => handleCreatePurchaseOrder("draft")} disabled={isSaving}>
+                Save as Draft
+              </Button>
+            )}
             <Button onClick={() => handleCreatePurchaseOrder("ordered")} disabled={isSaving}>
-              Create Purchase Order
+              {isEditing ? "Save Purchase Order" : "Create Purchase Order"}
             </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!receivingOrder} onOpenChange={() => setReceivingOrder(null)}>
+        <DialogContent className="sm:max-w-[560px]">
+          <DialogHeader>
+            <DialogTitle>Receive goods: {receivingOrder?.poNumber}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">Enter what arrived. It is added to stock straight away.</p>
+          <div className="space-y-3">
+            {receivingOrder?.items.map((line) => {
+              const remaining = line.orderedQty - line.receivedQty
+              return (
+                <div key={line.id} className="flex items-center justify-between gap-4 rounded-md border p-3">
+                  <div>
+                    <p className="font-medium">{line.itemName}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Received {line.receivedQty} of {line.orderedQty}
+                    </p>
+                  </div>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={remaining}
+                    className="w-28 text-center"
+                    aria-label={`Quantity received: ${line.itemName}`}
+                    disabled={remaining <= 0}
+                    value={receiveQuantities[line.id] ?? ""}
+                    onChange={(event) =>
+                      setReceiveQuantities((current) => ({ ...current, [line.id]: event.target.value }))
+                    }
+                  />
+                </div>
+              )
+            })}
+          </div>
+          {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setReceivingOrder(null)} disabled={isSaving}>Cancel</Button>
+            <Button onClick={handleReceiveGoods} disabled={isSaving}>Add to Stock</Button>
           </div>
         </DialogContent>
       </Dialog>

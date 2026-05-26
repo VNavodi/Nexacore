@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect } from "react"
 import { Plus, Trash2, Eye, TrendingDown } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -34,6 +34,8 @@ interface InvoiceItem {
   unitPrice: number
   discount: number
   lineTotal: number
+  /** Known once the SKU has been looked up. */
+  stockOnHand: number | null
 }
 
 interface InvoiceRecord {
@@ -43,6 +45,7 @@ interface InvoiceRecord {
   invoiceDate: string
   grandTotal: number
   subtotal: number
+  status: "CONFIRMED" | "CANCELLED"
   items: {
     skuNumber: string
     itemName: string
@@ -58,27 +61,10 @@ function fetchInvoices() {
 }
 
 export function SalesContent() {
-  const sessionTimestamp = useRef(0)
-  const invoiceCounterRef = useRef(0)
-  const [invoiceNumber, setInvoiceNumber] = useState("INV-0-0")
-  
-  const getNewInvoiceNumber = () => {
-    invoiceCounterRef.current += 1
-    return `INV-${sessionTimestamp.current}-${invoiceCounterRef.current}`
-  }
-
-  useEffect(() => {
-    const timestamp = Date.now()
-    sessionTimestamp.current = timestamp
-    invoiceCounterRef.current = 1
-    setTimeout(() => {
-      setInvoiceNumber(`INV-${timestamp}-1`)
-    }, 0)
-  }, [])
-
   const [invoiceItems, setInvoiceItems] = useState<InvoiceItem[]>([])
   const [invoiceRecords, setInvoiceRecords] = useState<InvoiceRecord[]>([])
   const [isLoadingInvoices, setIsLoadingInvoices] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
   const [viewingInvoice, setViewingInvoice] = useState<InvoiceRecord | null>(null)
 
   const [filterStartDate, setFilterStartDate] = useState("")
@@ -115,7 +101,7 @@ export function SalesContent() {
   const addInvoiceItem = () => {
     setInvoiceItems([
       ...invoiceItems,
-      { id: Date.now().toString(), skuNumber: "", itemName: "", qty: 0, unitPrice: 0, discount: 0, lineTotal: 0 },
+      { id: Date.now().toString(), skuNumber: "", itemName: "", qty: 0, unitPrice: 0, discount: 0, lineTotal: 0, stockOnHand: null },
     ])
   }
 
@@ -128,6 +114,11 @@ export function SalesContent() {
       invoiceItems.map((item) => {
         if (item.id !== id) return item
         const updated = { ...item, [field]: value }
+        if (field === "skuNumber") {
+          updated.itemName = ""
+          updated.unitPrice = 0
+          updated.stockOnHand = null
+        }
         const sub = updated.qty * updated.unitPrice
         updated.lineTotal = sub - sub * (updated.discount / 100)
         return updated
@@ -140,12 +131,15 @@ export function SalesContent() {
 
     try {
       const productData = await ProductAPI.getProductBySku(sku.trim())
+      if (!productData.active) throw new Error(`${productData.name} is deactivated and cannot be sold`)
       setInvoiceItems(prev => prev.map(item => {
-        if (item.id !== id) return item
+        // Ignore the answer if the SKU was changed in the meantime.
+        if (item.id !== id || item.skuNumber !== sku) return item
         const updated = {
           ...item,
           itemName: productData.name,
-          unitPrice: productData.sellingPrice
+          unitPrice: productData.sellingPrice,
+          stockOnHand: productData.stockOnHand,
         }
         const sub = updated.qty * updated.unitPrice
         updated.lineTotal = sub - sub * (updated.discount / 100)
@@ -167,38 +161,45 @@ export function SalesContent() {
     if (!customerName) { toast.error("Please enter customer name"); return }
     if (invoiceItems.length === 0) { toast.error("Please add at least one item."); return }
     if (invoiceItems.some((i) => !i.itemName.trim() || i.qty <= 0 || i.unitPrice <= 0)) {
-      toast.error("Each item must have a name, quantity, and unit price.")
+      toast.error("Each line needs a valid SKU and a quantity.")
       return
     }
 
+    setIsSaving(true)
     try {
-      await apiRequest("/invoices", {
+      const saved = await apiRequest<InvoiceRecord>("/invoices", {
         method: "POST",
         errorMessage: "Failed to save invoice.",
         body: {
           customerName,
-          invoiceNumber,
           invoiceDate,
-          subtotal: subtotalBeforeDiscount,
-          grandTotal,
-          items: invoiceItems.map(({ skuNumber, itemName, qty, unitPrice, discount, lineTotal }) => ({
-            skuNumber, itemName, qty, unitPrice, discount, lineTotal,
-          })),
+          items: invoiceItems.map(({ skuNumber, qty, discount }) => ({ skuNumber, qty, discount })),
         },
       })
-      toast.success("Sale confirmed!", { description: `Invoice ${invoiceNumber} saved successfully.` })
+      toast.success("Sale confirmed!", { description: `Invoice ${saved.invoiceNumber} saved and stock updated.` })
       setCustomerName("")
-      setInvoiceNumber(getNewInvoiceNumber())
       setInvoiceItems([])
       await loadInvoices()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to save invoice.")
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const handleCancelInvoice = async (invoice: InvoiceRecord) => {
+    if (!window.confirm(`Cancel invoice ${invoice.invoiceNumber}? Its items go back into stock. This cannot be undone.`)) return
+    try {
+      await apiRequest(`/invoices/${invoice.id}/cancel`, { method: "POST", errorMessage: "Failed to cancel invoice." })
+      toast.success(`Invoice ${invoice.invoiceNumber} cancelled`)
+      await loadInvoices()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to cancel invoice.")
     }
   }
 
   const handleCancel = () => {
     setCustomerName("")
-    setInvoiceNumber(getNewInvoiceNumber())
     setInvoiceItems([])
   }
 
@@ -231,7 +232,7 @@ export function SalesContent() {
             <FieldGroup>
               <Field>
                 <FieldLabel>Invoice #</FieldLabel>
-                <Input value={invoiceNumber} disabled className="bg-muted" />
+                <Input value="Assigned when saved" disabled className="bg-muted" />
               </Field>
             </FieldGroup>
             <FieldGroup>
@@ -267,13 +268,18 @@ export function SalesContent() {
                       />
                     </TableCell>
                     <TableCell>
-                      <Input value={item.itemName} onChange={(e) => updateInvoiceItem(item.id, "itemName", e.target.value)} placeholder="Enter item name" />
+                      <Input value={item.itemName} readOnly tabIndex={-1} className="bg-muted" placeholder="Filled in from SKU" />
+                      {item.stockOnHand !== null && (
+                        <p className={`mt-1 text-xs ${item.qty > item.stockOnHand ? "text-red-600" : "text-muted-foreground"}`}>
+                          {item.stockOnHand} in stock
+                        </p>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Input type="number" placeholder="Qty" value={item.qty === 0 ? "" : item.qty} onChange={(e) => updateInvoiceItem(item.id, "qty", parseInt2(e.target.value))} min={1} step={1} />
                     </TableCell>
                     <TableCell>
-                      <Input type="number" placeholder="Unit price" value={item.unitPrice === 0 ? "" : item.unitPrice} onChange={(e) => updateInvoiceItem(item.id, "unitPrice", parseNum(e.target.value))} />
+                      <Input value={item.unitPrice === 0 ? "" : item.unitPrice} readOnly tabIndex={-1} className="bg-muted" placeholder="Unit price" />
                     </TableCell>
                     <TableCell>
                       <Input type="number" placeholder="Discount %" value={item.discount === 0 ? "" : item.discount} onChange={(e) => updateInvoiceItem(item.id, "discount", parseNum(e.target.value))} min={0} max={100} />
@@ -316,7 +322,7 @@ export function SalesContent() {
 
           <div className="flex justify-end gap-3 border-t pt-4">
             <Button variant="outline" onClick={handleCancel}>Cancel</Button>
-            <Button onClick={handleConfirmSale}>Confirm Sale</Button>
+            <Button onClick={handleConfirmSale} disabled={isSaving}>{isSaving ? "Saving..." : "Confirm Sale"}</Button>
           </div>
         </CardContent>
       </Card>
@@ -361,7 +367,7 @@ export function SalesContent() {
                   <TableHead>Customer Name</TableHead>
                   <TableHead>Invoice Date</TableHead>
                   <TableHead className="text-right">Grand Total</TableHead>
-                  <TableHead className="text-right w-[130px]">Actions</TableHead>
+                  <TableHead className="text-right w-[220px]">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -388,7 +394,10 @@ export function SalesContent() {
                           #{index + 1}
                         </Badge>
                       </TableCell>
-                      <TableCell className="font-mono text-sm font-medium">{invoice.invoiceNumber}</TableCell>
+                      <TableCell className="font-mono text-sm font-medium">
+                        {invoice.invoiceNumber}
+                        {invoice.status === "CANCELLED" && <Badge variant="destructive" className="ml-2">Cancelled</Badge>}
+                      </TableCell>
                       <TableCell className="font-medium">{invoice.customerName}</TableCell>
                       <TableCell className="text-muted-foreground">
                         {new Date(invoice.invoiceDate).toLocaleDateString("en-LK", {
@@ -403,6 +412,16 @@ export function SalesContent() {
                           <Eye className="mr-1.5 h-3.5 w-3.5" />
                           View Order
                         </Button>
+                        {invoice.status === "CONFIRMED" && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="ml-1 text-destructive hover:text-destructive"
+                            onClick={() => handleCancelInvoice(invoice)}
+                          >
+                            Cancel
+                          </Button>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))

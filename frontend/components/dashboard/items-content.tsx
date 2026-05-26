@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Search, Download, Plus, Pencil, Trash2, Settings2, Loader2, CheckCircle2, AlertCircle, RefreshCw, Barcode } from "lucide-react"
+import { Search, Download, Plus, Pencil, Trash2, Settings2, Loader2, CheckCircle2, AlertCircle, RefreshCw, Barcode, History, RotateCcw } from "lucide-react"
 import JsBarcode from "jsbarcode"
 import { toast } from "sonner"
 import { Card, CardContent } from "@/components/ui/card"
@@ -44,6 +44,7 @@ import {
   ProductRequest,
   ProductResponse,
   StockAdjustmentRequest,
+  StockMovement,
 } from "@/lib/api/productAPI"
 
 function getStockLevelStyle(stockOnHand: number, reorderLevel: number) {
@@ -51,6 +52,14 @@ function getStockLevelStyle(stockOnHand: number, reorderLevel: number) {
   // if (stockOnHand <= reorderLevel) return "bg-red-500 text-white"
   if (stockOnHand > reorderLevel ) return "bg-green-100 text-green-700"
   return "bg-slate-100 text-slate-700"
+}
+
+const movementLabels: Record<StockMovement["type"], string> = {
+  OPENING: "Opening stock",
+  SALE: "Sale",
+  SALE_CANCELLED: "Sale cancelled",
+  PURCHASE: "Purchase received",
+  ADJUSTMENT: "Adjustment",
 }
 
 function getSyncStatusBadge(status: string) {
@@ -101,6 +110,9 @@ export function ItemsContent() {
   const [products, setProducts] = useState<ProductResponse[]>([])
   const [searchQuery, setSearchQuery] = useState("")
   const [categoryFilter, setCategoryFilter] = useState("all")
+  const [showInactive, setShowInactive] = useState(false)
+  const [historyItem, setHistoryItem] = useState<ProductResponse | null>(null)
+  const [movements, setMovements] = useState<StockMovement[] | null>(null)
 
   // Form state
   const [sku, setSku] = useState("SKU-001")
@@ -128,7 +140,7 @@ export function ItemsContent() {
       setIsTableLoading(true)
     }
     try {
-      const data = await ProductAPI.getAllProducts()
+      const data = await ProductAPI.getAllProducts({ includeInactive: true })
       setProducts(data)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to fetch products")
@@ -161,14 +173,14 @@ export function ItemsContent() {
         product.sku.toLowerCase().includes(searchQuery.toLowerCase())
       const matchesCategory =
         categoryFilter === "all" || product.category.toLowerCase() === categoryFilter.toLowerCase()
-      return matchesSearch && matchesCategory
+      return matchesSearch && matchesCategory && (showInactive || product.active)
     })
-  }, [products, searchQuery, categoryFilter])
+  }, [products, searchQuery, categoryFilter, showInactive])
 
   const generateNextSku = async () => {
     setIsGeneratingSku(true)
     try {
-      const products = await ProductAPI.getAllProducts()
+      const products = await ProductAPI.getAllProducts({ includeInactive: true })
       const maxSkuNumber = products.reduce((max, product) => {
         const match = product.sku?.match(/^SKU-(\d+)$/i)
         if (!match) return max
@@ -204,7 +216,7 @@ export function ItemsContent() {
       toast.error("Valid selling price is required")
       return false
     }
-    if (!openingStock || isNaN(parseInt(openingStock))) {
+    if (!isEditing && (!openingStock || isNaN(parseInt(openingStock)))) {
       toast.error("Valid opening stock quantity is required")
       return false
     }
@@ -225,7 +237,7 @@ export function ItemsContent() {
         category,
         costPrice: parseFloat(costPrice),
         sellingPrice: parseFloat(sellingPrice),
-        openingStock: parseInt(openingStock),
+        openingStock: isEditing ? undefined : parseInt(openingStock),
         reorderLevel: reorderLevel ? parseInt(reorderLevel) : 0,
       }
 
@@ -281,7 +293,7 @@ export function ItemsContent() {
     setCostPrice(product.costPrice.toString())
     setSellingPrice(product.sellingPrice.toString())
     setOpeningStock(product.stockOnHand.toString())
-    setReorderLevel(product.reorderLevel.toString())
+    setReorderLevel((product.reorderLevel ?? 0).toString())
     setIsEditing(true)
     setEditingProductId(product.id)
     setIsModalOpen(true)
@@ -290,12 +302,35 @@ export function ItemsContent() {
   const handleDeleteClick = async (id: number, name: string) => {
     if (window.confirm(`Are you sure you want to delete "${name}"?`)) {
       try {
-        await ProductAPI.deleteProduct(id)
-        toast.success("Item deleted successfully")
+        const { deactivated } = await ProductAPI.deleteProduct(id)
+        toast.success(deactivated ? "Item deactivated" : "Item deleted successfully", {
+          description: deactivated ? "It has sales, purchase or stock records, so it was kept." : undefined,
+        })
         await loadProducts()
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Failed to delete product")
       }
+    }
+  }
+
+  const handleReactivate = async (item: ProductResponse) => {
+    try {
+      await ProductAPI.setActive(item.id, true)
+      toast.success(`${item.name} is active again`)
+      await loadProducts()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update product")
+    }
+  }
+
+  const handleShowHistory = async (item: ProductResponse) => {
+    setHistoryItem(item)
+    setMovements(null)
+    try {
+      setMovements(await ProductAPI.getMovements(item.id))
+    } catch (err) {
+      setHistoryItem(null)
+      toast.error(err instanceof Error ? err.message : "Failed to fetch stock history")
     }
   }
 
@@ -439,6 +474,9 @@ export function ItemsContent() {
 
             {/* Right: Actions */}
             <div className="flex items-center gap-3">
+              <Button variant="ghost" onClick={() => setShowInactive(!showInactive)}>
+                {showInactive ? "Hide inactive" : "Show inactive"}
+              </Button>
               <Button variant="outline" onClick={() => setIsSheetOpen(true)}>
                 <Settings2 className="mr-2 h-4 w-4" />
                 Stock Adjustment
@@ -490,7 +528,10 @@ export function ItemsContent() {
                 <TableRow key={item.id}>
                   
                   <TableCell className="font-mono text-sm">{item.sku}</TableCell>
-                  <TableCell className="font-medium">{item.name}</TableCell>
+                  <TableCell className="font-medium">
+                    {item.name}
+                    {!item.active && <Badge variant="secondary" className="ml-2">Inactive</Badge>}
+                  </TableCell>
                   <TableCell>{item.category}</TableCell>
                   <TableCell className="text-center">
                     <Button 
@@ -519,22 +560,45 @@ export function ItemsContent() {
                   )}
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-2">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        title="Stock history"
+                        onClick={() => handleShowHistory(item)}
+                      >
+                        <History className="h-4 w-4" />
+                      </Button>
                       <Button 
                         variant="ghost" 
                         size="icon" 
                         className="h-8 w-8"
+                        title="Edit"
                         onClick={() => handleEditClick(item)}
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
-                      <Button 
-                        variant="ghost" 
-                        size="icon" 
-                        className="h-8 w-8 text-destructive hover:text-destructive"
-                        onClick={() => handleDeleteClick(item.id, item.name)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      {item.active ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-destructive hover:text-destructive"
+                          title="Delete"
+                          onClick={() => handleDeleteClick(item.id, item.name)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8"
+                          title="Reactivate"
+                          onClick={() => handleReactivate(item)}
+                        >
+                          <RotateCcw className="h-4 w-4" />
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -607,14 +671,18 @@ export function ItemsContent() {
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
-                <Label htmlFor="openingStock">Opening Stock</Label>
+                <Label htmlFor="openingStock">{isEditing ? "Stock on Hand" : "Opening Stock"}</Label>
                 <Input
                   id="openingStock"
                   type="number"
                   placeholder="0"
                   value={openingStock}
                   onChange={(e) => setOpeningStock(e.target.value)}
+                  disabled={isEditing}
                 />
+                {isEditing && (
+                  <p className="text-xs text-muted-foreground">Use Stock Adjustment to change this</p>
+                )}
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="reorderLevel">Reorder Level</Label>
@@ -734,6 +802,53 @@ export function ItemsContent() {
           </SheetFooter>
         </SheetContent>
       </Sheet>
+
+      {/* Stock History Dialog */}
+      <Dialog open={!!historyItem} onOpenChange={() => setHistoryItem(null)}>
+        <DialogContent className="sm:max-w-[760px]">
+          <DialogHeader>
+            <DialogTitle>Stock history: {historyItem?.name}</DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[60vh] overflow-y-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Change</TableHead>
+                  <TableHead className="text-right">Quantity</TableHead>
+                  <TableHead className="text-right">Stock after</TableHead>
+                  <TableHead>Details</TableHead>
+                  <TableHead>User</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {!movements || movements.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                      {movements ? "No stock changes yet" : "Loading..."}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  movements.map((movement) => (
+                    <TableRow key={movement.id}>
+                      <TableCell>{new Date(movement.createdAt).toLocaleString("en-LK")}</TableCell>
+                      <TableCell>{movementLabels[movement.type]}</TableCell>
+                      <TableCell className={`text-right font-medium ${movement.quantity < 0 ? "text-red-600" : "text-green-700"}`}>
+                        {movement.quantity > 0 ? "+" : ""}{movement.quantity}
+                      </TableCell>
+                      <TableCell className="text-right">{movement.stockAfter}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        {[movement.reference, movement.notes].filter(Boolean).join(" · ") || "—"}
+                      </TableCell>
+                      <TableCell>{movement.username}</TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Barcode Dialog */}
       <Dialog open={barcodeDialogOpen} onOpenChange={setBarcodeDialogOpen}>
