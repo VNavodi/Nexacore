@@ -24,7 +24,7 @@ public record ProductRequest(
         @Positive
         BigDecimal sellingPrice,
 
-        @NotNull
+        /** Only used when the product is created. */
         @PositiveOrZero
         Integer openingStock,
 

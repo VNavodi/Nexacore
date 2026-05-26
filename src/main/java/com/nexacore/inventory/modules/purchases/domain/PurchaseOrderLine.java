@@ -33,6 +33,9 @@ public class PurchaseOrderLine {
     @JoinColumn(name = "purchase_order_id", nullable = false)
     private PurchaseOrder purchaseOrder;
 
+    @Column(name = "product_id")
+    private Long productId;
+
     @Column(name = "item_name", nullable = false)
     private String itemName;
 
