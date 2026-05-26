@@ -20,6 +20,9 @@ public class InvoiceItem {
     @JsonIgnore
     private Invoice invoice;
 
+    @Column(name = "product_id")
+    private Long productId;
+
     @Column(name = "sku_number")
     private String skuNumber;
 
