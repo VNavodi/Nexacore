@@ -3,6 +3,7 @@ package com.nexacore.inventory.modules.inventory.controller;
 import com.nexacore.inventory.modules.inventory.dto.StockAdjustmentRequest;
 import com.nexacore.inventory.modules.inventory.service.StockService;
 import com.nexacore.inventory.modules.inventory.model.Product;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -20,7 +21,7 @@ public class StockController {
     }
 
     @PatchMapping("/stock-adjustments")
-    public ResponseEntity<Product> adjustStock(@RequestBody StockAdjustmentRequest request) {
+    public ResponseEntity<Product> adjustStock(@RequestBody @Valid StockAdjustmentRequest request) {
         return ResponseEntity.ok(stockService.applyStockAdjustment(request));
     }
 }

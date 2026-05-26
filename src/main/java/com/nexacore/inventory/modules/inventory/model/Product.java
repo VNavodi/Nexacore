@@ -49,9 +49,15 @@ public class Product {
 
     private Integer reorderLevel;
 
+    /** Change this only through StockService. */
     @NotNull
     @Column(name = "stock_on_hand")
     private Integer stockOnHand;
+
+    /** Deactivated products stay in old records but can no longer be bought or sold. */
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean active = true;
 
     @CreationTimestamp
     private LocalDateTime createdAt;
