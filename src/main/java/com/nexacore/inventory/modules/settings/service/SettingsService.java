@@ -2,17 +2,21 @@ package com.nexacore.inventory.modules.settings.service;
 
 import com.nexacore.inventory.modules.shared.exception.NotFoundException;
 import com.nexacore.inventory.modules.settings.dto.ApplicationSettingsRequest;
+import com.nexacore.inventory.modules.settings.dto.AppliedTax;
 import com.nexacore.inventory.modules.settings.dto.ApplicationSettingsResponse;
 import com.nexacore.inventory.modules.settings.dto.TaxRuleRequest;
 import com.nexacore.inventory.modules.settings.dto.TaxRuleResponse;
 import com.nexacore.inventory.modules.settings.model.ApplicationSettings;
+import com.nexacore.inventory.modules.settings.model.TaxAppliesTo;
 import com.nexacore.inventory.modules.settings.model.TaxRule;
 import com.nexacore.inventory.modules.settings.repository.ApplicationSettingsRepository;
 import com.nexacore.inventory.modules.settings.repository.TaxRuleRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -33,20 +37,18 @@ public class SettingsService {
 
     public ApplicationSettingsResponse updateSettings(ApplicationSettingsRequest request) {
         ApplicationSettings settings = getOrCreateSettings();
-        settings.setCompanyName(request.companyName());
+        settings.setCompanyName(request.companyName().trim());
+        settings.setPhone(trimToNull(request.phone()));
+        settings.setAddress(trimToNull(request.address()));
         settings.setDefaultCurrency(request.defaultCurrency());
-        settings.setLanguage(request.language());
-        settings.setTimezone(request.timezone());
         settings.setNotificationEmail(request.notificationEmail());
         settings.setLowStockThreshold(request.lowStockThreshold());
         settings.setLowStockAlertsEnabled(request.lowStockAlertsEnabled());
-        settings.setBackupEnabled(request.backupEnabled());
-        settings.setSyncEnabled(request.syncEnabled());
         return toResponse(applicationSettingsRepository.save(settings));
     }
 
     public List<TaxRuleResponse> getTaxRules() {
-        return taxRuleRepository.findAll().stream().map(this::toResponse).toList();
+        return taxRuleRepository.findAllByOrderByIdAsc().stream().map(this::toResponse).toList();
     }
 
     public TaxRuleResponse createTaxRule(TaxRuleRequest request) {
@@ -76,35 +78,46 @@ public class SettingsService {
         taxRuleRepository.deleteById(id);
     }
 
+    /** The tax for a new sale (SALES) or purchase (PURCHASES). */
+    @Transactional(readOnly = true)
+    public AppliedTax getAppliedTax(TaxAppliesTo kind) {
+        List<TaxRule> rules = taxRuleRepository.findByActiveTrueAndAppliesToInOrderByIdAsc(List.of(kind, TaxAppliesTo.BOTH));
+        BigDecimal rate = rules.stream().map(TaxRule::getRate).reduce(BigDecimal.ZERO, BigDecimal::add);
+        String label = rules.stream()
+            .map(rule -> rule.getName() + " " + rule.getRate().stripTrailingZeros().toPlainString() + "%")
+            .collect(Collectors.joining(", "));
+        return new AppliedTax(rate, label.isEmpty() ? null : label.substring(0, Math.min(label.length(), 500)));
+    }
+
+    /** Called when the first user registers the company. */
+    public void setCompanyName(String companyName) {
+        getOrCreateSettings().setCompanyName(companyName.substring(0, Math.min(companyName.length(), 150)));
+    }
+
+    private static String trimToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
     private ApplicationSettings getOrCreateSettings() {
         return applicationSettingsRepository.findFirstByOrderByIdAsc()
             .orElseGet(() -> applicationSettingsRepository.save(ApplicationSettings.builder()
                 .companyName("Nexacore")
                 .defaultCurrency("LKR")
-                .language("en")
-                .timezone("Asia/Colombo")
                 .notificationEmail("admin@nexacore.local")
                 .lowStockThreshold(10)
                 .lowStockAlertsEnabled(true)
-                .backupEnabled(true)
-                .syncEnabled(true)
                 .build()));
     }
 
     private ApplicationSettingsResponse toResponse(ApplicationSettings settings) {
         return new ApplicationSettingsResponse(
-            settings.getId(),
             settings.getCompanyName(),
+            settings.getPhone(),
+            settings.getAddress(),
             settings.getDefaultCurrency(),
-            settings.getLanguage(),
-            settings.getTimezone(),
             settings.getNotificationEmail(),
             settings.getLowStockThreshold(),
-            settings.getLowStockAlertsEnabled(),
-            settings.getBackupEnabled(),
-            settings.getSyncEnabled(),
-            settings.getCreatedAt(),
-            settings.getUpdatedAt()
+            settings.getLowStockAlertsEnabled()
         );
     }
 
@@ -114,9 +127,7 @@ public class SettingsService {
             rule.getName(),
             rule.getRate(),
             rule.getAppliesTo(),
-            rule.getActive(),
-            rule.getCreatedAt(),
-            rule.getUpdatedAt()
+            rule.getActive()
         );
     }
 }

@@ -4,8 +4,10 @@ import { useState } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname } from "next/navigation"
+import { useAppState } from "@/lib/app-state"
 import { cn } from "@/lib/utils"
 import {
+  Building2,
   Home,
   Package,
   ShoppingCart,
@@ -20,13 +22,14 @@ import {
 
 const navItems = [
   { name: "Home", href: "/dashboard", icon: Home },
-  { name: "Inventory", href: "/items", icon: Package, hasSubmenu: true },
-  { name: "Sales", href: "/sales-orders", icon: ShoppingCart, hasSubmenu: true },
-  { name: "Purchases", href: "/purchase-orders", icon: Truck, hasSubmenu: true },
-  { name: "Vendors", href: "/vendors", icon: Users },
+  { name: "Inventory", href: "/items", icon: Package },
+  { name: "Sales", href: "/sales-orders", icon: ShoppingCart },
+  { name: "Purchases", href: "/purchase-orders", icon: Truck },
+  { name: "Customers", href: "/customers", icon: Users },
+  { name: "Vendors", href: "/vendors", icon: Building2 },
   { name: "Integrations", href: "/integrations", icon: Link2 },
   { name: "Reports", href: "/reports", icon: BarChart3 },
-  { name: "Settings", href: "/settings", icon: Settings },
+  { name: "Settings", href: "/settings", icon: Settings, adminOnly: true },
 ]
 
 interface SidebarProps {
@@ -36,6 +39,7 @@ interface SidebarProps {
 export function Sidebar({ onCollapseChange }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false)
   const pathname = usePathname()
+  const isAdmin = useAppState().profile?.role === "ADMIN"
 
   const handleCollapse = () => {
     const newCollapsed = !collapsed
@@ -77,7 +81,7 @@ export function Sidebar({ onCollapseChange }: SidebarProps) {
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto py-4">
         <ul className="space-y-1">
-          {navItems.map((item) => {
+          {navItems.filter((item) => !item.adminOnly || isAdmin).map((item) => {
             const isActive = pathname === item.href
             const Icon = item.icon
 
@@ -96,9 +100,6 @@ export function Sidebar({ onCollapseChange }: SidebarProps) {
                     <Icon className="h-5 w-5 shrink-0" />
                     {!collapsed && <span>{item.name}</span>}
                   </div>
-                  {!collapsed && item.hasSubmenu && (
-                    <ChevronRight className="h-4 w-4" />
-                  )}
                 </Link>
               </li>
             )
