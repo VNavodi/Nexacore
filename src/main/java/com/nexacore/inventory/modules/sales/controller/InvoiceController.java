@@ -33,9 +33,9 @@ public class InvoiceController {
         return ResponseEntity.ok(invoiceService.getAllInvoicesSortedByTotal());
     }
 
-    @GetMapping("/summary")
-    public ResponseEntity<?> getSalesSummary() {
-        return ResponseEntity.ok(invoiceService.getSalesSummary());
+    @GetMapping("/{id}")
+    public ResponseEntity<Invoice> getInvoice(@PathVariable Long id) {
+        return ResponseEntity.ok(invoiceService.getInvoice(id));
     }
 }
 
