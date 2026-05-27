@@ -34,10 +34,10 @@ public class ApplicationSettings {
     private String defaultCurrency;
 
     @Column(length = 50)
-    private String language;
+    private String phone;
 
-    @Column(length = 80)
-    private String timezone;
+    @Column(length = 500)
+    private String address;
 
     @Column(name = "notification_email", length = 150)
     private String notificationEmail;
@@ -47,12 +47,6 @@ public class ApplicationSettings {
 
     @Column(name = "low_stock_alerts_enabled")
     private Boolean lowStockAlertsEnabled;
-
-    @Column(name = "backup_enabled")
-    private Boolean backupEnabled;
-
-    @Column(name = "sync_enabled")
-    private Boolean syncEnabled;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

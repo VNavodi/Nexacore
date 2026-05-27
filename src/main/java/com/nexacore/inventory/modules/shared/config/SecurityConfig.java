@@ -85,9 +85,10 @@ public class SecurityConfig {
                     "/api/v1/sales/webhook"
                 ).permitAll()
                 .requestMatchers("/actuator/**", "/api/v1/users/**").hasRole(ADMIN)
-                // Every logged-in user can read, and staff can also create invoices.
+                // Every logged-in user can read, sell, add customers and change their own account.
                 .requestMatchers(HttpMethod.GET, "/api/v1/**").authenticated()
-                .requestMatchers(HttpMethod.POST, "/api/v1/invoices").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/v1/invoices", "/api/v1/customers").authenticated()
+                .requestMatchers("/api/v1/auth/me", "/api/v1/auth/change-password").authenticated()
                 .requestMatchers("/api/v1/settings/**").hasRole(ADMIN)
                 .requestMatchers("/api/v1/**").hasAnyRole(ADMIN, MANAGER)
                 .anyRequest().authenticated()

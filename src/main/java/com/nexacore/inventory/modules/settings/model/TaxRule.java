@@ -2,6 +2,8 @@ package com.nexacore.inventory.modules.settings.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -13,6 +15,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -30,11 +33,13 @@ public class TaxRule {
     @Column(nullable = false, length = 100)
     private String name;
 
-    @Column(nullable = false)
-    private Double rate;
+    /** Percentage. */
+    @Column(nullable = false, precision = 5, scale = 2)
+    private BigDecimal rate;
 
-    @Column(name = "applies_to", length = 120)
-    private String appliesTo;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "applies_to", nullable = false, length = 120)
+    private TaxAppliesTo appliesTo;
 
     @Column(nullable = false)
     private Boolean active;
