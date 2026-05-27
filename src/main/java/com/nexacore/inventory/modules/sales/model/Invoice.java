@@ -19,6 +19,10 @@ public class Invoice {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "customer_id")
+    private Long customerId;
+
+    /** The customer's name when the invoice was made. */
     @Column(name = "customer_name", nullable = false)
     private String customerName;
 
@@ -30,6 +34,12 @@ public class Invoice {
 
     @Column(name = "subtotal", nullable = false)
     private BigDecimal subtotal;
+
+    @Column(name = "tax", nullable = false)
+    private BigDecimal tax = BigDecimal.ZERO;
+
+    @Column(name = "tax_label", length = 500)
+    private String taxLabel;
 
     @Column(name = "grand_total", nullable = false)
     private BigDecimal grandTotal;

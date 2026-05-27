@@ -16,7 +16,9 @@ import java.util.List;
 
 /** What was sold. The server adds the invoice number, names, prices and totals. */
 public record CreateInvoiceRequest(
-    @NotBlank(message = "is required") @Size(max = 255) String customerName,
+    /** A saved customer. Without one, customerName is required. */
+    Long customerId,
+    @Size(max = 255) String customerName,
     LocalDate invoiceDate,
     @NotEmpty(message = "must have at least one item") @Size(max = 500) @Valid List<@NotNull Item> items
 ) {

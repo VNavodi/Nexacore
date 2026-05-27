@@ -99,7 +99,7 @@ public class ProductService {
     }
 
     public List<Product> getLowStockProducts() {
-        return productRepository.findByActiveTrueAndStockOnHandLessThan(10);
+        return productRepository.findLowStock();
     }
 
     public List<Product> getProductsByCategory(String category) {

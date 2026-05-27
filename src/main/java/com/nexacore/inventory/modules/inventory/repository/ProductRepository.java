@@ -16,9 +16,14 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     List<Product> findByActiveTrueAndCategory(String category);
 
-    List<Product> findByActiveTrueAndStockOnHandLessThan(Integer threshold);
+    /** Products at or below their reorder level, or the level from settings when they have none. */
+    @Query(nativeQuery = true, value = """
+        SELECT * FROM products p WHERE p.active AND p.stock_on_hand <=
+            COALESCE(p.reorder_level, (SELECT low_stock_threshold FROM application_settings ORDER BY id LIMIT 1), 0)
+        ORDER BY p.stock_on_hand, p.id
+        """)
+    List<Product> findLowStock();
 
-    long countByActiveTrue();
 
     Optional<Product> findBySku(String sku);
 

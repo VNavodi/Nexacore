@@ -1,15 +1,19 @@
 package com.nexacore.inventory.modules.sales.service;
 
+import com.nexacore.inventory.modules.customers.model.Customer;
+import com.nexacore.inventory.modules.customers.repository.CustomerRepository;
 import com.nexacore.inventory.modules.inventory.model.Product;
 import com.nexacore.inventory.modules.inventory.model.StockMovementType;
 import com.nexacore.inventory.modules.inventory.repository.ProductRepository;
 import com.nexacore.inventory.modules.inventory.service.StockService;
 import com.nexacore.inventory.modules.sales.dto.CreateInvoiceRequest;
-import com.nexacore.inventory.modules.sales.dto.SalesSummaryDTO;
 import com.nexacore.inventory.modules.sales.model.Invoice;
 import com.nexacore.inventory.modules.sales.model.InvoiceItem;
 import com.nexacore.inventory.modules.sales.model.InvoiceStatus;
 import com.nexacore.inventory.modules.sales.repository.InvoiceRepository;
+import com.nexacore.inventory.modules.settings.dto.AppliedTax;
+import com.nexacore.inventory.modules.settings.model.TaxAppliesTo;
+import com.nexacore.inventory.modules.settings.service.SettingsService;
 import com.nexacore.inventory.modules.shared.exception.ConflictException;
 import com.nexacore.inventory.modules.shared.exception.NotFoundException;
 import com.nexacore.inventory.modules.shared.security.CurrentUser;
@@ -36,6 +40,8 @@ public class InvoiceService {
     private final InvoiceRepository invoiceRepository;
     private final ProductRepository productRepository;
     private final StockService stockService;
+    private final CustomerRepository customerRepository;
+    private final SettingsService settingsService;
 
     /** Saves the sale and takes its items out of stock, or does neither. */
     @Transactional
@@ -64,13 +70,13 @@ public class InvoiceService {
         });
 
         Invoice invoice = new Invoice();
-        invoice.setCustomerName(request.customerName().trim());
+        applyCustomer(invoice, request);
         invoice.setInvoiceNumber(invoiceNumber);
         invoice.setInvoiceDate(request.invoiceDate() == null ? LocalDate.now() : request.invoiceDate());
         invoice.setStockApplied(true);
 
         BigDecimal subtotal = BigDecimal.ZERO;
-        BigDecimal grandTotal = BigDecimal.ZERO;
+        BigDecimal net = BigDecimal.ZERO;
         for (CreateInvoiceRequest.Item requested : request.items()) {
             Product product = products.get(productIds.get(requested.skuNumber().trim()));
             BigDecimal discount = requested.discount() == null
@@ -86,16 +92,33 @@ public class InvoiceService {
             item.setItemName(product.getName());
             item.setQty(requested.qty());
             item.setUnitPrice(product.getSellingPrice());
+            item.setCostPrice(product.getCostPrice());
             item.setDiscount(discount);
             item.setLineTotal(lineTotal);
             invoice.addItem(item);
 
             subtotal = subtotal.add(gross);
-            grandTotal = grandTotal.add(lineTotal);
+            net = net.add(lineTotal);
         }
         invoice.setSubtotal(subtotal);
-        invoice.setGrandTotal(grandTotal);
+        AppliedTax tax = settingsService.getAppliedTax(TaxAppliesTo.SALES);
+        invoice.setTax(AppliedTax.amount(net, tax.rate()));
+        invoice.setTaxLabel(tax.label());
+        invoice.setGrandTotal(net.add(invoice.getTax()));
         return invoiceRepository.save(invoice);
+    }
+
+    private void applyCustomer(Invoice invoice, CreateInvoiceRequest request) {
+        if (request.customerId() != null) {
+            Customer customer = customerRepository.findById(request.customerId())
+                .orElseThrow(() -> new NotFoundException("Customer not found with id: " + request.customerId()));
+            invoice.setCustomerId(customer.getId());
+            invoice.setCustomerName(customer.getName());
+        } else if (request.customerName() == null || request.customerName().isBlank()) {
+            throw new IllegalArgumentException("Choose a customer or enter a customer name");
+        } else {
+            invoice.setCustomerName(request.customerName().trim());
+        }
     }
 
     /** Cancels the sale and puts its items back into stock. */
@@ -119,11 +142,13 @@ public class InvoiceService {
         return invoice;
     }
 
+    public Invoice getInvoice(Long id) {
+        return invoiceRepository.findById(id)
+            .orElseThrow(() -> new NotFoundException("Invoice not found with id: " + id));
+    }
+
     public List<Invoice> getAllInvoicesSortedByTotal() {
         return invoiceRepository.findAll(Sort.by(Sort.Direction.DESC, "grandTotal"));
     }
 
-    public List<SalesSummaryDTO> getSalesSummary() {
-        return invoiceRepository.getSalesSummary();
-    }
 }

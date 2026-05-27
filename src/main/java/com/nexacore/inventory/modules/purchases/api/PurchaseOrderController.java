@@ -32,6 +32,11 @@ public class PurchaseOrderController {
         return ResponseEntity.ok(purchaseOrderService.getAllPurchaseOrders());
     }
 
+    @GetMapping("/{id}")
+    public ResponseEntity<PurchaseOrderResponse> getPurchaseOrder(@PathVariable Long id) {
+        return ResponseEntity.ok(purchaseOrderService.getPurchaseOrder(id));
+    }
+
     @PostMapping
     public ResponseEntity<PurchaseOrderResponse> createPurchaseOrder(@RequestBody @Valid PurchaseOrderCreateRequest request) {
         return ResponseEntity.status(201).body(purchaseOrderService.createPurchaseOrder(request));

@@ -35,6 +35,10 @@ public class InvoiceItem {
     @Column(name = "unit_price", nullable = false)
     private BigDecimal unitPrice;
 
+    /** What the item cost us when it was sold. Null for sales made before this was recorded. */
+    @Column(name = "cost_price")
+    private BigDecimal costPrice;
+
     @Column(name = "discount")
     private BigDecimal discount;
 
