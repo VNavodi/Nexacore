@@ -13,6 +13,9 @@ import com.nexacore.inventory.modules.purchases.dto.PurchaseOrderLineResponse;
 import com.nexacore.inventory.modules.purchases.dto.PurchaseOrderResponse;
 import com.nexacore.inventory.modules.purchases.dto.ReceiveGoodsRequest;
 import com.nexacore.inventory.modules.purchases.infrastructure.PurchaseOrderRepository;
+import com.nexacore.inventory.modules.settings.dto.AppliedTax;
+import com.nexacore.inventory.modules.settings.model.TaxAppliesTo;
+import com.nexacore.inventory.modules.settings.service.SettingsService;
 import com.nexacore.inventory.modules.shared.exception.ConflictException;
 import com.nexacore.inventory.modules.shared.exception.NotFoundException;
 import com.nexacore.inventory.modules.vendors.model.Vendor;
@@ -34,19 +37,20 @@ import java.util.TreeMap;
 @Service
 public class PurchaseOrderService {
 
-    private static final BigDecimal TAX_RATE = new BigDecimal("0.10");
-
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final VendorRepository vendorRepository;
     private final ProductRepository productRepository;
     private final StockService stockService;
+    private final SettingsService settingsService;
 
     public PurchaseOrderService(PurchaseOrderRepository purchaseOrderRepository, VendorRepository vendorRepository,
-                                ProductRepository productRepository, StockService stockService) {
+                                ProductRepository productRepository, StockService stockService,
+                                SettingsService settingsService) {
         this.purchaseOrderRepository = purchaseOrderRepository;
         this.vendorRepository = vendorRepository;
         this.productRepository = productRepository;
         this.stockService = stockService;
+        this.settingsService = settingsService;
     }
 
     @Transactional(readOnly = true)
@@ -57,9 +61,16 @@ public class PurchaseOrderService {
             .toList();
     }
 
+    @Transactional(readOnly = true)
+    public PurchaseOrderResponse getPurchaseOrder(Long id) {
+        return purchaseOrderRepository.findById(id).map(this::toResponse)
+            .orElseThrow(() -> new NotFoundException("Purchase order not found: " + id));
+    }
+
     @Transactional
     public PurchaseOrderResponse createPurchaseOrder(PurchaseOrderCreateRequest request) {
         PurchaseOrder purchaseOrder = PurchaseOrder.builder().status(parseStatus(request.status())).build();
+        applyTaxRules(purchaseOrder);
         applyDetails(purchaseOrder, request);
         for (PurchaseOrderLineRequest lineRequest : request.items()) {
             purchaseOrder.getItems().add(applyLine(newLine(purchaseOrder), lineRequest));
@@ -79,6 +90,9 @@ public class PurchaseOrderService {
         boolean received = hasReceivedGoods(order);
         if (received && !request.vendorId().equals(order.getVendorId())) {
             throw new ConflictException("The vendor cannot be changed after goods were received");
+        }
+        if (order.getStatus() == PurchaseOrderStatus.DRAFT) {
+            applyTaxRules(order);
         }
         applyDetails(order, request);
 
@@ -247,6 +261,8 @@ public class PurchaseOrderService {
             totalItems,
             purchaseOrder.getSubtotal(),
             purchaseOrder.getTax(),
+            purchaseOrder.getTaxRate(),
+            purchaseOrder.getTaxLabel(),
             purchaseOrder.getGrandTotal(),
             purchaseOrder.getCreatedAt(),
             purchaseOrder.getUpdatedAt(),
@@ -254,11 +270,17 @@ public class PurchaseOrderService {
         );
     }
 
+    private void applyTaxRules(PurchaseOrder purchaseOrder) {
+        AppliedTax tax = settingsService.getAppliedTax(TaxAppliesTo.PURCHASES);
+        purchaseOrder.setTaxRate(tax.rate());
+        purchaseOrder.setTaxLabel(tax.label());
+    }
+
     private void applyTotals(PurchaseOrder purchaseOrder) {
         BigDecimal subtotal = purchaseOrder.getItems().stream()
             .map(this::lineTotal)
             .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal tax = subtotal.multiply(TAX_RATE).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal tax = AppliedTax.amount(subtotal, purchaseOrder.getTaxRate());
         purchaseOrder.setSubtotal(subtotal);
         purchaseOrder.setTax(tax);
         purchaseOrder.setGrandTotal(subtotal.add(tax));

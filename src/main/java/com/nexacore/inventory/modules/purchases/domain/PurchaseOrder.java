@@ -76,6 +76,13 @@ public class PurchaseOrder {
     @Column(name = "tax", nullable = false, precision = 15, scale = 2)
     private BigDecimal tax;
 
+    /** Percentage. Follows the tax rules while the order is a draft, and is then fixed. */
+    @Column(name = "tax_rate", nullable = false, precision = 7, scale = 2)
+    private BigDecimal taxRate;
+
+    @Column(name = "tax_label", length = 500)
+    private String taxLabel;
+
     @Column(name = "grand_total", nullable = false, precision = 15, scale = 2)
     private BigDecimal grandTotal;
 

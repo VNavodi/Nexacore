@@ -21,6 +21,8 @@ public record PurchaseOrderResponse(
     Integer totalItems,
     BigDecimal subtotal,
     BigDecimal tax,
+    BigDecimal taxRate,
+    String taxLabel,
     BigDecimal grandTotal,
     LocalDateTime createdAt,
     LocalDateTime updatedAt,
