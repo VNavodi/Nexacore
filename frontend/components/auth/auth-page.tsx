@@ -9,7 +9,6 @@ import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useRouter } from "next/navigation"
 import { AuthAPI } from "@/lib/api/authAPI"
-import { fetchUserProfileFromServer } from "@/lib/user-profile"
 
 type AuthMode = "login" | "register"
 
@@ -70,7 +69,6 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
         : await AuthAPI.login(identifier.trim(), password.trim())
 
       localStorage.setItem("token", token)
-      await fetchUserProfileFromServer()
       router.push("/dashboard")
     } catch (err) {
       setError(err instanceof Error ? err.message : authMode === "register" ? "Registration failed" : "Login failed")
