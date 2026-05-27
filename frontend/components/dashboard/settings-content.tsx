@@ -1,807 +1,491 @@
 "use client"
 
-import { useState } from "react"
-import {
-  Settings,
-  Users,
-  Receipt,
-  Bell,
-  Globe,
-  Database,
-  Upload,
-  Plus,
-  Pencil,
-  Trash2,
-  RefreshCw,
-  Download,
-  Mail,
-  MessageSquare,
-  Smartphone,
-  Check,
-} from "lucide-react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useEffect, useState } from "react"
+import { Building, KeyRound, Loader2, Pencil, Percent, Plus, Trash2, Users } from "lucide-react"
+import { toast } from "sonner"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { Badge } from "@/components/ui/badge"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Checkbox } from "@/components/ui/checkbox"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Textarea } from "@/components/ui/textarea"
+import { AppSettings, SettingsAPI, TaxAppliesTo, TaxRule, TaxRuleRequest } from "@/lib/api/settingsAPI"
+import { Role, UserAccount, UserAPI } from "@/lib/api/userAPI"
+import { refreshAppState, setAppState, useAppState } from "@/lib/app-state"
 
-const settingsSections = [
-  { id: "general", label: "General", icon: Settings },
-  { id: "users", label: "Users & Roles", icon: Users },
-  { id: "tax", label: "Tax Rules", icon: Receipt },
-  { id: "alerts", label: "Alerts & Notifications", icon: Bell },
-  { id: "language", label: "Language & Region", icon: Globe },
-  { id: "backup", label: "Backup & Sync", icon: Database },
-]
+const currencies = {
+  LKR: "Sri Lankan Rupee",
+  USD: "US Dollar",
+  EUR: "Euro",
+  GBP: "British Pound",
+  INR: "Indian Rupee",
+  AUD: "Australian Dollar",
+}
 
-// Sample data for users
-const sampleUsers = [
-  { id: 1, name: "John Doe", email: "john@company.com", role: "Owner", lastActive: "2 hours ago" },
-  { id: 2, name: "Jane Smith", email: "jane@company.com", role: "Accountant", lastActive: "1 day ago" },
-  { id: 3, name: "Mike Johnson", email: "mike@company.com", role: "Staff", lastActive: "3 hours ago" },
-]
+const roles: Record<Role, string> = {
+  ADMIN: "Admin - everything, including users and settings",
+  MANAGER: "Manager - items, purchases, vendors, customers and sales",
+  STAFF: "Staff - view records and make sales",
+}
 
-// Sample tax rules
-const sampleTaxRules = [
-  { id: 1, name: "VAT", rate: 18, appliesTo: "All Items", active: true },
-  { id: 2, name: "SSCL", rate: 2.5, appliesTo: "All Items", active: true },
-  { id: 3, name: "PAL", rate: 5, appliesTo: "Imported Items", active: true },
-  { id: 4, name: "NBT", rate: 2, appliesTo: "Services", active: false },
-]
+const roleNames: Record<Role, string> = { ADMIN: "Admin", MANAGER: "Manager", STAFF: "Staff" }
 
-// Sample low stock items
-const sampleLowStockItems = [
-  { id: 1, name: "Widget A", currentThreshold: 10 },
-  { id: 2, name: "Gadget B", currentThreshold: 5 },
-  { id: 3, name: "Component C", currentThreshold: 15 },
-]
+const taxScopes: Record<TaxAppliesTo, string> = {
+  BOTH: "Sales and purchases",
+  SALES: "Sales only",
+  PURCHASES: "Purchases only",
+}
+
+const showError = (error: unknown) => toast.error(error instanceof Error ? error.message : "Something went wrong")
 
 export function SettingsContent() {
-  const [activeSection, setActiveSection] = useState("general")
-  const [inviteUserOpen, setInviteUserOpen] = useState(false)
-  const [addTaxRuleOpen, setAddTaxRuleOpen] = useState(false)
+  const { profile, settings } = useAppState()
+
+  if (!profile || !settings) return <p className="text-muted-foreground">Loading settings...</p>
+  if (profile.role !== "ADMIN") return <p className="text-muted-foreground">Only an admin can change the settings.</p>
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-foreground">Settings</h1>
-      </div>
-
-      <div className="flex gap-6">
-        {/* Left Navigation */}
-        <Card className="w-64 shrink-0 h-fit">
-          <CardContent className="p-2">
-            <nav className="space-y-1">
-              {settingsSections.map((section) => {
-                const Icon = section.icon
-                return (
-                  <button
-                    key={section.id}
-                    onClick={() => setActiveSection(section.id)}
-                    className={`w-full flex items-center gap-3 px-3 py-2 text-sm rounded-md transition-colors ${
-                      activeSection === section.id
-                        ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {section.label}
-                  </button>
-                )
-              })}
-            </nav>
-          </CardContent>
-        </Card>
-
-        {/* Right Content Area */}
-        <div className="flex-1">
-          {activeSection === "general" && <GeneralPanel />}
-          {activeSection === "users" && (
-            <UsersPanel 
-              onInviteUser={() => setInviteUserOpen(true)} 
-            />
-          )}
-          {activeSection === "tax" && (
-            <TaxRulesPanel 
-              onAddRule={() => setAddTaxRuleOpen(true)} 
-            />
-          )}
-          {activeSection === "alerts" && <AlertsPanel />}
-          {activeSection === "language" && <LanguagePanel />}
-          {activeSection === "backup" && <BackupPanel />}
-        </div>
-      </div>
-
-      {/* Invite User Modal */}
-      <Dialog open={inviteUserOpen} onOpenChange={setInviteUserOpen}>
-        <DialogContent className="sm:max-w-[500px]">
-          <DialogHeader>
-            <DialogTitle>Invite User</DialogTitle>
-            <DialogDescription>
-              Send an invitation to a new team member.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="invite-name">Full Name</Label>
-                <Input id="invite-name" placeholder="John Doe" />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="invite-email">Email</Label>
-                <Input id="invite-email" type="email" placeholder="john@company.com" />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="invite-role">Role</Label>
-              <Select defaultValue="staff">
-                <SelectTrigger id="invite-role">
-                  <SelectValue placeholder="Select role" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="owner">Owner</SelectItem>
-                  <SelectItem value="accountant">Accountant</SelectItem>
-                  <SelectItem value="staff">Staff</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-3">
-              <Label>Permissions</Label>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex items-center space-x-2">
-                  <Checkbox id="perm-view" defaultChecked />
-                  <label htmlFor="perm-view" className="text-sm">View Reports</label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Checkbox id="perm-edit" defaultChecked />
-                  <label htmlFor="perm-edit" className="text-sm">Edit Items</label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Checkbox id="perm-create" defaultChecked />
-                  <label htmlFor="perm-create" className="text-sm">Create Orders</label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Checkbox id="perm-delete" />
-                  <label htmlFor="perm-delete" className="text-sm">Delete Records</label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Checkbox id="perm-settings" />
-                  <label htmlFor="perm-settings" className="text-sm">Manage Settings</label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Checkbox id="perm-users" />
-                  <label htmlFor="perm-users" className="text-sm">Manage Users</label>
-                </div>
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setInviteUserOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={() => setInviteUserOpen(false)}>
-              Send Invitation
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Add Tax Rule Modal */}
-      <Dialog open={addTaxRuleOpen} onOpenChange={setAddTaxRuleOpen}>
-        <DialogContent className="sm:max-w-[450px]">
-          <DialogHeader>
-            <DialogTitle>Add Tax Rule</DialogTitle>
-            <DialogDescription>
-              Create a new tax rule for your business.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="tax-name">Tax Name</Label>
-              <Input id="tax-name" placeholder="e.g., VAT, GST" />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="tax-rate">Rate (%)</Label>
-                <Input id="tax-rate" type="number" placeholder="0.00" step="0.01" />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="tax-applies">Applies To</Label>
-                <Select defaultValue="all">
-                  <SelectTrigger id="tax-applies">
-                    <SelectValue placeholder="Select" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Items</SelectItem>
-                    <SelectItem value="products">Products Only</SelectItem>
-                    <SelectItem value="services">Services Only</SelectItem>
-                    <SelectItem value="imported">Imported Items</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="flex items-center space-x-2">
-              <Switch id="tax-active" defaultChecked />
-              <Label htmlFor="tax-active">Active</Label>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAddTaxRuleOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={() => setAddTaxRuleOpen(false)}>
-              Add Rule
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <h1 className="text-xl font-semibold text-foreground">Settings</h1>
+      <Tabs defaultValue="company">
+        <TabsList>
+          <TabsTrigger value="company"><Building className="h-4 w-4" />Company</TabsTrigger>
+          <TabsTrigger value="users"><Users className="h-4 w-4" />Users</TabsTrigger>
+          <TabsTrigger value="tax"><Percent className="h-4 w-4" />Tax Rules</TabsTrigger>
+        </TabsList>
+        <TabsContent value="company" className="mt-4"><CompanyPanel settings={settings} /></TabsContent>
+        <TabsContent value="users" className="mt-4"><UsersPanel ownUsername={profile.username} /></TabsContent>
+        <TabsContent value="tax" className="mt-4"><TaxPanel /></TabsContent>
+      </Tabs>
     </div>
   )
 }
 
-// General Settings Panel
-function GeneralPanel() {
+function CompanyPanel({ settings }: { settings: AppSettings }) {
+  const [form, setForm] = useState({
+    companyName: settings.companyName,
+    phone: settings.phone ?? "",
+    address: settings.address ?? "",
+    defaultCurrency: settings.defaultCurrency,
+    lowStockThreshold: String(settings.lowStockThreshold),
+  })
+  const [isSaving, setIsSaving] = useState(false)
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    const lowStockThreshold = Number(form.lowStockThreshold)
+    if (form.lowStockThreshold.trim() === "" || !Number.isInteger(lowStockThreshold) || lowStockThreshold < 0) {
+      toast.error("The low stock level must be a whole number, 0 or more")
+      return
+    }
+    setIsSaving(true)
+    try {
+      setAppState({ settings: await SettingsAPI.updateSettings({ ...settings, ...form, lowStockThreshold }) })
+      toast.success("Settings saved")
+    } catch (error) {
+      showError(error)
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle>General Settings</CardTitle>
-        <CardDescription>Configure your business information and preferences.</CardDescription>
+        <CardTitle>Company</CardTitle>
+        <CardDescription>The name, phone number and address are printed on invoices and purchase orders.</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="grid grid-cols-2 gap-6">
-          <div className="space-y-2">
-            <Label htmlFor="business-name">Business Name</Label>
-            <Input id="business-name" placeholder="Your Business Name" defaultValue="Nexacore Inventory" />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="contact">Contact Number</Label>
-            <Input id="contact" placeholder="+94 XX XXX XXXX" />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="address">Business Address</Label>
-          <Textarea 
-            id="address" 
-            placeholder="123 Main Street, Colombo, Sri Lanka"
-            rows={3}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label>Business Logo</Label>
-          <div className="flex items-center gap-4">
-            <div className="h-20 w-20 rounded-lg border-2 border-dashed border-muted-foreground/25 flex items-center justify-center bg-muted/50">
-              <Upload className="h-8 w-8 text-muted-foreground/50" />
+      <CardContent>
+        <form onSubmit={handleSubmit} className="max-w-3xl space-y-6">
+          <div className="grid gap-6 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="company-name">Company Name</Label>
+              <Input id="company-name" value={form.companyName} onChange={(e) => setForm({ ...form, companyName: e.target.value })} />
             </div>
-            <div>
-              <Button variant="outline" size="sm">
-                <Upload className="h-4 w-4 mr-2" />
-                Upload Logo
-              </Button>
-              <p className="text-xs text-muted-foreground mt-1">PNG, JPG up to 2MB</p>
+            <div className="space-y-2">
+              <Label htmlFor="company-phone">Phone Number</Label>
+              <Input id="company-phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </div>
           </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-6">
           <div className="space-y-2">
-            <Label htmlFor="currency">Default Currency</Label>
-            <Select defaultValue="lkr">
-              <SelectTrigger id="currency">
-                <SelectValue placeholder="Select currency" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="lkr">LKR - Sri Lankan Rupee</SelectItem>
-                <SelectItem value="usd">USD - US Dollar</SelectItem>
-                <SelectItem value="eur">EUR - Euro</SelectItem>
-                <SelectItem value="gbp">GBP - British Pound</SelectItem>
-                <SelectItem value="inr">INR - Indian Rupee</SelectItem>
-              </SelectContent>
-            </Select>
+            <Label htmlFor="company-address">Address</Label>
+            <Textarea id="company-address" rows={3} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="fiscal-year">Fiscal Year Start</Label>
-            <Select defaultValue="april">
-              <SelectTrigger id="fiscal-year">
-                <SelectValue placeholder="Select month" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="january">January</SelectItem>
-                <SelectItem value="april">April</SelectItem>
-                <SelectItem value="july">July</SelectItem>
-                <SelectItem value="october">October</SelectItem>
-              </SelectContent>
-            </Select>
+          <div className="grid gap-6 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="currency">Currency</Label>
+              <Select value={form.defaultCurrency} onValueChange={(defaultCurrency) => setForm({ ...form, defaultCurrency })}>
+                <SelectTrigger id="currency" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {Object.entries(currencies).map(([code, name]) => (
+                    <SelectItem key={code} value={code}>{code} - {name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">Changes how amounts are shown. Saved amounts are not converted.</p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="low-stock">Low Stock Level</Label>
+              <Input id="low-stock" type="number" min={0} step={1} value={form.lowStockThreshold} onChange={(e) => setForm({ ...form, lowStockThreshold: e.target.value })} />
+              <p className="text-xs text-muted-foreground">Used for items that have no reorder level of their own.</p>
+            </div>
           </div>
-        </div>
-
-        <div className="flex justify-end pt-4">
-          <Button>Save Changes</Button>
-        </div>
+          <Button type="submit" disabled={isSaving}>
+            {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Save Settings
+          </Button>
+        </form>
       </CardContent>
     </Card>
   )
 }
 
-// Users & Roles Panel
-function UsersPanel({ onInviteUser }: { onInviteUser: () => void }) {
+function RoleSelect({ id, value, onChange }: { id: string; value: Role; onChange: (role: Role) => void }) {
+  return (
+    <Select value={value} onValueChange={(role) => onChange(role as Role)}>
+      <SelectTrigger id={id} className="w-full"><SelectValue /></SelectTrigger>
+      <SelectContent>
+        {Object.entries(roles).map(([role, text]) => <SelectItem key={role} value={role}>{text}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  )
+}
+
+function UsersPanel({ ownUsername }: { ownUsername: string }) {
+  const [users, setUsers] = useState<UserAccount[] | null>(null)
+  const [isAdding, setIsAdding] = useState(false)
+  const [editing, setEditing] = useState<UserAccount | null>(null)
+  const [resetting, setResetting] = useState<UserAccount | null>(null)
+
+  const load = () => UserAPI.getUsers().then(setUsers).catch(showError)
+
+  useEffect(() => {
+    void load()
+  }, [])
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
-        <div>
-          <CardTitle>Users & Roles</CardTitle>
-          <CardDescription>Manage team members and their permissions.</CardDescription>
+        <div className="space-y-1.5">
+          <CardTitle>Users</CardTitle>
+          <CardDescription>Give each person their own account.</CardDescription>
         </div>
-        <Button onClick={onInviteUser}>
-          <Plus className="h-4 w-4 mr-2" />
-          Invite User
-        </Button>
+        <Button onClick={() => setIsAdding(true)}><Plus className="mr-2 h-4 w-4" />New User</Button>
       </CardHeader>
       <CardContent>
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
+              <TableHead>Username</TableHead>
               <TableHead>Email</TableHead>
               <TableHead>Role</TableHead>
-              <TableHead>Last Active</TableHead>
+              <TableHead>Status</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {sampleUsers.map((user) => (
+            {users === null && (
+              <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">Loading users...</TableCell></TableRow>
+            )}
+            {users?.map((user) => (
               <TableRow key={user.id}>
-                <TableCell className="font-medium">{user.name}</TableCell>
-                <TableCell>{user.email}</TableCell>
-                <TableCell>
-                  <Badge 
-                    variant={
-                      user.role === "Owner" 
-                        ? "default" 
-                        : user.role === "Accountant" 
-                        ? "secondary" 
-                        : "outline"
-                    }
-                  >
-                    {user.role}
-                  </Badge>
+                <TableCell className="font-medium">
+                  {user.fullName ?? "-"}{user.username === ownUsername && <span className="text-muted-foreground"> (you)</span>}
                 </TableCell>
-                <TableCell className="text-muted-foreground">{user.lastActive}</TableCell>
+                <TableCell>{user.username}</TableCell>
+                <TableCell>{user.email}</TableCell>
+                <TableCell>{roleNames[user.role]}</TableCell>
+                <TableCell><Badge variant={user.active ? "outline" : "secondary"}>{user.active ? "Active" : "Deactivated"}</Badge></TableCell>
                 <TableCell className="text-right">
-                  <div className="flex items-center justify-end gap-2">
-                    <Button variant="ghost" size="icon" className="h-8 w-8">
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive">
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
+                  <Button variant="ghost" size="icon" className="h-8 w-8" title="Change role or access" onClick={() => setEditing(user)}>
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button variant="ghost" size="icon" className="h-8 w-8" title="Reset password" onClick={() => setResetting(user)}>
+                    <KeyRound className="h-4 w-4" />
+                  </Button>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
-
-        <div className="mt-6 p-4 bg-muted/50 rounded-lg">
-          <h4 className="font-medium mb-3">Role Permissions Reference</h4>
-          <div className="grid grid-cols-3 gap-4 text-sm">
-            <div>
-              <p className="font-medium text-foreground">Owner</p>
-              <p className="text-muted-foreground">Full access to all features</p>
-            </div>
-            <div>
-              <p className="font-medium text-foreground">Accountant</p>
-              <p className="text-muted-foreground">Financial reports, invoices, payments</p>
-            </div>
-            <div>
-              <p className="font-medium text-foreground">Staff</p>
-              <p className="text-muted-foreground">Inventory, orders, basic reports</p>
-            </div>
-          </div>
-        </div>
       </CardContent>
+
+      {isAdding && <NewUserDialog onClose={() => setIsAdding(false)} onSaved={load} />}
+      {editing && (
+        <EditUserDialog
+          user={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            void load()
+            // The admin may have changed their own role.
+            if (editing.username === ownUsername) void refreshAppState().catch(showError)
+          }}
+        />
+      )}
+      {resetting && <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} />}
     </Card>
   )
 }
 
-// Tax Rules Panel
-function TaxRulesPanel({ onAddRule }: { onAddRule: () => void }) {
+interface FormDialogProps {
+  title: string
+  description?: string
+  submitLabel: string
+  /** Throws to keep the dialog open and show the message. */
+  onSubmit: () => Promise<void>
+  onClose: () => void
+  children: React.ReactNode
+}
+
+function FormDialog({ title, description, submitLabel, onSubmit, onClose, children }: FormDialogProps) {
+  const [isSaving, setIsSaving] = useState(false)
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setIsSaving(true)
+    try {
+      await onSubmit()
+      onClose()
+    } catch (error) {
+      showError(error)
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-[520px]" {...(description ? {} : { "aria-describedby": undefined })}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {children}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={isSaving}>
+              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {submitLabel}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function NewUserDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState({ fullName: "", username: "", email: "", phoneNumber: "", password: "" })
+  const [role, setRole] = useState<Role>("STAFF")
+  const fields = [
+    { key: "fullName", label: "Full Name", type: "text", required: true },
+    { key: "username", label: "Username", type: "text", required: true },
+    { key: "email", label: "Email", type: "email", required: true },
+    { key: "phoneNumber", label: "Phone Number", type: "text", required: false },
+    { key: "password", label: "Password (at least 6 characters)", type: "password", required: true },
+  ] as const
+
+  return (
+    <FormDialog
+      title="New User"
+      description="Give the username and password to the person yourself. They can change the password in their profile."
+      submitLabel="Add User"
+      onClose={onClose}
+      onSubmit={async () => {
+        await UserAPI.createUser({ ...form, role })
+        toast.success(`${form.fullName} can now log in`)
+        onSaved()
+      }}
+    >
+      {fields.map(({ key, label, type, required }) => (
+        <div key={key} className="space-y-2">
+          <Label htmlFor={`user-${key}`}>{label}</Label>
+          <Input
+            id={`user-${key}`}
+            type={type}
+            required={required}
+            minLength={type === "password" ? 6 : undefined}
+            autoComplete={type === "password" ? "new-password" : "off"}
+            value={form[key]}
+            onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+          />
+        </div>
+      ))}
+      <div className="space-y-2">
+        <Label htmlFor="user-role">Role</Label>
+        <RoleSelect id="user-role" value={role} onChange={setRole} />
+      </div>
+    </FormDialog>
+  )
+}
+
+function EditUserDialog({ user, onClose, onSaved }: { user: UserAccount; onClose: () => void; onSaved: () => void }) {
+  const [role, setRole] = useState(user.role)
+  const [active, setActive] = useState(user.active)
+
+  return (
+    <FormDialog
+      title={`Access for ${user.fullName ?? user.username}`}
+      submitLabel="Save"
+      onClose={onClose}
+      onSubmit={async () => {
+        await UserAPI.updateUser(user.id, { role, active })
+        toast.success("User updated")
+        onSaved()
+      }}
+    >
+      <div className="space-y-2">
+        <Label htmlFor="edit-role">Role</Label>
+        <RoleSelect id="edit-role" value={role} onChange={setRole} />
+      </div>
+      <div className="flex items-center gap-2">
+        <Switch id="edit-active" checked={active} onCheckedChange={setActive} />
+        <Label htmlFor="edit-active">Can log in</Label>
+      </div>
+    </FormDialog>
+  )
+}
+
+function ResetPasswordDialog({ user, onClose }: { user: UserAccount; onClose: () => void }) {
+  const [password, setPassword] = useState("")
+
+  return (
+    <FormDialog
+      title={`New password for ${user.fullName ?? user.username}`}
+      description="Their old password stops working."
+      submitLabel="Reset Password"
+      onClose={onClose}
+      onSubmit={async () => {
+        await UserAPI.resetPassword(user.id, password)
+        toast.success("Password reset")
+      }}
+    >
+      <div className="space-y-2">
+        <Label htmlFor="reset-password">New Password (at least 6 characters)</Label>
+        <Input id="reset-password" type="password" required minLength={6} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+      </div>
+    </FormDialog>
+  )
+}
+
+function TaxPanel() {
+  const { taxRules } = useAppState()
+  const [editing, setEditing] = useState<TaxRule | "new" | null>(null)
+
+  const reload = async () => setAppState({ taxRules: await SettingsAPI.getTaxRules() })
+
+  const run = async (action: Promise<unknown>) => {
+    try {
+      await action
+      await reload()
+    } catch (error) {
+      showError(error)
+    }
+  }
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
-        <div>
+        <div className="space-y-1.5">
           <CardTitle>Tax Rules</CardTitle>
-          <CardDescription>Configure tax rates and rules for your business.</CardDescription>
+          <CardDescription>
+            Active rules are added together and charged on new invoices and purchase orders. Saved invoices and placed orders keep their tax.
+          </CardDescription>
         </div>
-        <Button onClick={onAddRule}>
-          <Plus className="h-4 w-4 mr-2" />
-          Add Rule
-        </Button>
+        <Button onClick={() => setEditing("new")}><Plus className="mr-2 h-4 w-4" />New Tax Rule</Button>
       </CardHeader>
       <CardContent>
-        <div className="mb-4 p-3 bg-muted/50 rounded-lg flex items-center gap-2">
-          <Receipt className="h-4 w-4 text-muted-foreground" />
-          <span className="text-sm text-muted-foreground">
-            Rules stored in <code className="px-1 py-0.5 bg-muted rounded text-xs">config/tax-rules.yaml</code>
-          </span>
-        </div>
-
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Tax Name</TableHead>
-              <TableHead>Rate %</TableHead>
+              <TableHead>Name</TableHead>
+              <TableHead className="text-right">Rate</TableHead>
               <TableHead>Applies To</TableHead>
               <TableHead>Active</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {sampleTaxRules.map((rule) => (
-              <TableRow key={rule.id}>
+            {taxRules.length === 0 && (
+              <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">No tax rules, so no tax is charged</TableCell></TableRow>
+            )}
+            {taxRules.map(({ id, ...rule }) => (
+              <TableRow key={id}>
                 <TableCell className="font-medium">{rule.name}</TableCell>
-                <TableCell>{rule.rate}%</TableCell>
-                <TableCell>{rule.appliesTo}</TableCell>
+                <TableCell className="text-right tabular-nums">{rule.rate}%</TableCell>
+                <TableCell>{taxScopes[rule.appliesTo]}</TableCell>
                 <TableCell>
-                  <Switch defaultChecked={rule.active} />
+                  <Switch
+                    aria-label={`${rule.name} active`}
+                    checked={rule.active}
+                    onCheckedChange={(active) => void run(SettingsAPI.updateTaxRule(id, { ...rule, active }))}
+                  />
                 </TableCell>
                 <TableCell className="text-right">
-                  <div className="flex items-center justify-end gap-2">
-                    <Button variant="ghost" size="icon" className="h-8 w-8">
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive">
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
+                  <Button variant="ghost" size="icon" className="h-8 w-8" title="Edit" onClick={() => setEditing({ id, ...rule })}>
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 text-destructive hover:text-destructive"
+                    title="Delete"
+                    onClick={() => window.confirm(`Delete the tax rule "${rule.name}"?`) && void run(SettingsAPI.deleteTaxRule(id))}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </CardContent>
+      {editing && <TaxRuleDialog rule={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={reload} />}
     </Card>
   )
 }
 
-// Alerts & Notifications Panel
-function AlertsPanel() {
+function TaxRuleDialog({ rule, onClose, onSaved }: { rule: TaxRule | null; onClose: () => void; onSaved: () => Promise<void> }) {
+  const [name, setName] = useState(rule?.name ?? "")
+  const [rate, setRate] = useState(rule ? String(rule.rate) : "")
+  const [appliesTo, setAppliesTo] = useState<TaxAppliesTo>(rule?.appliesTo ?? "BOTH")
+
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Low Stock Thresholds</CardTitle>
-          <CardDescription>Set minimum stock levels for alerts.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Item</TableHead>
-                <TableHead>Current Threshold</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sampleLowStockItems.map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell className="font-medium">{item.name}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      <Input 
-                        type="number" 
-                        defaultValue={item.currentThreshold} 
-                        className="w-20 h-8"
-                      />
-                      <span className="text-sm text-muted-foreground">units</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button variant="ghost" size="icon" className="h-8 w-8">
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <Button variant="outline" size="sm" className="mt-4">
-            <Plus className="h-4 w-4 mr-2" />
-            Add Item Threshold
-          </Button>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Notification Channels</CardTitle>
-          <CardDescription>Choose how you want to receive alerts.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between p-4 border rounded-lg">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
-                <MessageSquare className="h-5 w-5 text-green-600 dark:text-green-400" />
-              </div>
-              <div>
-                <p className="font-medium">WhatsApp</p>
-                <p className="text-sm text-muted-foreground">Receive alerts via WhatsApp</p>
-              </div>
-            </div>
-            <Switch defaultChecked />
-          </div>
-
-          <div className="flex items-center justify-between p-4 border rounded-lg">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-full bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center">
-                <Smartphone className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-              </div>
-              <div>
-                <p className="font-medium">SMS</p>
-                <p className="text-sm text-muted-foreground">Receive alerts via SMS</p>
-              </div>
-            </div>
-            <Switch />
-          </div>
-
-          <div className="flex items-center justify-between p-4 border rounded-lg">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-full bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center">
-                <Mail className="h-5 w-5 text-purple-600 dark:text-purple-400" />
-              </div>
-              <div>
-                <p className="font-medium">Email</p>
-                <p className="text-sm text-muted-foreground">Receive alerts via Email</p>
-              </div>
-            </div>
-            <Switch defaultChecked />
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  )
-}
-
-// Language & Region Panel
-function LanguagePanel() {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Language & Region</CardTitle>
-        <CardDescription>Configure language preferences and regional settings.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div>
-          <h4 className="font-medium mb-4">Enabled Languages</h4>
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 border rounded-lg">
-              <div className="flex items-center gap-3">
-                <span className="text-2xl">🇬🇧</span>
-                <div>
-                  <p className="font-medium">English (en)</p>
-                  <p className="text-sm text-muted-foreground">Default system language</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <Badge>Default</Badge>
-                <Switch defaultChecked disabled />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-4 border rounded-lg">
-              <div className="flex items-center gap-3">
-                <span className="text-2xl">🇱🇰</span>
-                <div>
-                  <p className="font-medium">Sinhala (si)</p>
-                  <p className="text-sm text-muted-foreground">සිංහල භාෂාව</p>
-                </div>
-              </div>
-              <Switch defaultChecked />
-            </div>
-
-            <div className="flex items-center justify-between p-4 border rounded-lg">
-              <div className="flex items-center gap-3">
-                <span className="text-2xl">🇱🇰</span>
-                <div>
-                  <p className="font-medium">Tamil (ta)</p>
-                  <p className="text-sm text-muted-foreground">தமிழ் மொழி</p>
-                </div>
-              </div>
-              <Switch />
-            </div>
-          </div>
-        </div>
-
+    <FormDialog
+      title={rule ? "Edit Tax Rule" : "New Tax Rule"}
+      submitLabel="Save Tax Rule"
+      onClose={onClose}
+      onSubmit={async () => {
+        const data: TaxRuleRequest = { name: name.trim(), rate: Number(rate), appliesTo, active: rule?.active ?? true }
+        await (rule ? SettingsAPI.updateTaxRule(rule.id, data) : SettingsAPI.createTaxRule(data))
+        await onSaved()
+      }}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label htmlFor="default-lang">Default Language</Label>
-          <Select defaultValue="en">
-            <SelectTrigger id="default-lang" className="w-64">
-              <SelectValue placeholder="Select language" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="en">English</SelectItem>
-              <SelectItem value="si">Sinhala</SelectItem>
-              <SelectItem value="ta">Tamil</SelectItem>
-            </SelectContent>
-          </Select>
+          <Label htmlFor="tax-name">Name</Label>
+          <Input id="tax-name" required placeholder="VAT" value={name} onChange={(e) => setName(e.target.value)} />
         </div>
-
-        <div className="grid grid-cols-2 gap-6">
-          <div className="space-y-2">
-            <Label htmlFor="date-format">Date Format</Label>
-            <Select defaultValue="dmy">
-              <SelectTrigger id="date-format">
-                <SelectValue placeholder="Select format" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="dmy">DD/MM/YYYY</SelectItem>
-                <SelectItem value="mdy">MM/DD/YYYY</SelectItem>
-                <SelectItem value="ymd">YYYY-MM-DD</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="timezone">Timezone</Label>
-            <Select defaultValue="colombo">
-              <SelectTrigger id="timezone">
-                <SelectValue placeholder="Select timezone" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="colombo">Asia/Colombo (GMT+5:30)</SelectItem>
-                <SelectItem value="utc">UTC</SelectItem>
-                <SelectItem value="london">Europe/London</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <div className="flex justify-end pt-4">
-          <Button>Save Changes</Button>
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
-// Backup & Sync Panel
-function BackupPanel() {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Backup & Sync</CardTitle>
-        <CardDescription>Manage data backup and synchronization settings.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="p-4 bg-muted/50 rounded-lg">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-medium">Last Sync</p>
-              <p className="text-sm text-muted-foreground">April 26, 2026 at 10:45 AM</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="gap-1">
-                <Check className="h-3 w-3" />
-                Synced
-              </Badge>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4">
-          <Button>
-            <RefreshCw className="h-4 w-4 mr-2" />
-            Force Sync Now
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline">
-                <Download className="h-4 w-4 mr-2" />
-                Export Data
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-              <DropdownMenuItem>Export as JSON</DropdownMenuItem>
-              <DropdownMenuItem>Export as CSV</DropdownMenuItem>
-              <DropdownMenuItem>Export as SQL Dump</DropdownMenuItem>
-              <DropdownMenuItem>Full Backup (ZIP)</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-
         <div className="space-y-2">
-          <Label htmlFor="auto-backup">Auto-backup Frequency</Label>
-          <Select defaultValue="daily">
-            <SelectTrigger id="auto-backup" className="w-64">
-              <SelectValue placeholder="Select frequency" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="hourly">Every Hour</SelectItem>
-              <SelectItem value="daily">Daily</SelectItem>
-              <SelectItem value="weekly">Weekly</SelectItem>
-              <SelectItem value="monthly">Monthly</SelectItem>
-              <SelectItem value="never">Never (Manual Only)</SelectItem>
-            </SelectContent>
-          </Select>
+          <Label htmlFor="tax-rate">Rate (%)</Label>
+          <Input id="tax-rate" type="number" required min={0.01} max={100} step={0.01} value={rate} onChange={(e) => setRate(e.target.value)} />
         </div>
-
-        <div className="space-y-4">
-          <h4 className="font-medium">Backup History</h4>
-          <div className="border rounded-lg divide-y">
-            <div className="flex items-center justify-between p-3">
-              <div>
-                <p className="text-sm font-medium">backup_2026-04-26.zip</p>
-                <p className="text-xs text-muted-foreground">12.4 MB • April 26, 2026</p>
-              </div>
-              <Button variant="ghost" size="sm">
-                <Download className="h-4 w-4" />
-              </Button>
-            </div>
-            <div className="flex items-center justify-between p-3">
-              <div>
-                <p className="text-sm font-medium">backup_2026-04-25.zip</p>
-                <p className="text-xs text-muted-foreground">12.1 MB • April 25, 2026</p>
-              </div>
-              <Button variant="ghost" size="sm">
-                <Download className="h-4 w-4" />
-              </Button>
-            </div>
-            <div className="flex items-center justify-between p-3">
-              <div>
-                <p className="text-sm font-medium">backup_2026-04-24.zip</p>
-                <p className="text-xs text-muted-foreground">11.9 MB • April 24, 2026</p>
-              </div>
-              <Button variant="ghost" size="sm">
-                <Download className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-        </div>
-
-        <div className="p-4 border border-destructive/50 bg-destructive/10 rounded-lg">
-          <h4 className="font-medium text-destructive mb-2">Danger Zone</h4>
-          <p className="text-sm text-muted-foreground mb-3">
-            Permanently delete all data. This action cannot be undone.
-          </p>
-          <Button variant="destructive" size="sm">
-            <Trash2 className="h-4 w-4 mr-2" />
-            Delete All Data
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="tax-scope">Applies To</Label>
+        <Select value={appliesTo} onValueChange={(value) => setAppliesTo(value as TaxAppliesTo)}>
+          <SelectTrigger id="tax-scope" className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {Object.entries(taxScopes).map(([scope, text]) => <SelectItem key={scope} value={scope}>{text}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+    </FormDialog>
   )
 }

@@ -1,557 +1,333 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { ReportAPI, SalesSummaryResponse } from "@/lib/api/reportAPI"
+import { useEffect, useMemo, useState } from "react"
+import { useSearchParams } from "next/navigation"
+import { AlertTriangle, Download } from "lucide-react"
 import { toast } from "sonner"
-import {
-  Download,
-  FileText,
-  BarChart3,
-  FileSpreadsheet,
-  TrendingUp,
-  Package,
-} from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
+import { SalesChart } from "@/components/dashboard/sales-chart"
+import { StatTile } from "@/components/dashboard/stat-tile"
 import { Badge } from "@/components/ui/badge"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  TableFooter,
-} from "@/components/ui/table"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart"
-import { Bar, BarChart, XAxis, YAxis } from "recharts"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ReportAPI, SalesReport, StockReportRow } from "@/lib/api/reportAPI"
+import { useMoney } from "@/lib/app-state"
+import { downloadCsv } from "@/lib/csv"
+import { formatDate, toISODate } from "@/lib/format"
 
-// Sample data for other reports
+/** Longer periods are drawn per month, because the columns would become too thin. */
+const MAX_DAYS_IN_CHART = 62
 
-const chartConfig = {
-  sales: {
-    label: "Sales",
-    color: "hsl(var(--primary))",
-  },
+function daysAgo(days: number) {
+  const date = new Date()
+  date.setDate(date.getDate() - days)
+  return toISODate(date)
 }
 
-const stockValuationData = [
-  { item: "Cotton T-Shirt - White", sku: "SKU-001", qty: 150, avgCost: 450, totalValue: 67500 },
-  { item: "Denim Jeans - Blue", sku: "SKU-002", qty: 80, avgCost: 1200, totalValue: 96000 },
-  { item: "Summer Dress - Floral", sku: "SKU-003", qty: 45, avgCost: 800, totalValue: 36000 },
-  { item: "Polo Shirt - Navy", sku: "SKU-004", qty: 200, avgCost: 550, totalValue: 110000 },
-  { item: "Casual Shorts - Khaki", sku: "SKU-005", qty: 120, avgCost: 650, totalValue: 78000 },
-]
-
-const profitAnalysisData = [
-  { sku: "SKU-001", item: "Cotton T-Shirt - White", initialCost: 450, saleCost: 750, profit: 300 },
-  { sku: "SKU-002", item: "Denim Jeans - Blue", initialCost: 1200, saleCost: 2200, profit: 1000 },
-  { sku: "SKU-003", item: "Summer Dress - Floral", initialCost: 800, saleCost: 1500, profit: 700 },
-  { sku: "SKU-004", item: "Polo Shirt - Navy", initialCost: 550, saleCost: 950, profit: 400 },
-  { sku: "SKU-005", item: "Casual Shorts - Khaki", initialCost: 650, saleCost: 1100, profit: 450 },
-]
-
-const weeklyProfitData = [
-  { day: "Mon", cost: 30000, profit: 15000 },
-  { day: "Tue", cost: 24000, profit: 8000 },
-  { day: "Wed", cost: 36000, profit: 22000 },
-  { day: "Thu", cost: 27000, profit: 14000 },
-  { day: "Fri", cost: 47000, profit: 28000 },
-  { day: "Sat", cost: 50000, profit: 32000 },
-  { day: "Sun", cost: 37000, profit: 18000 },
-]
-
-const profitChartConfig = {
-  cost: {
-    label: "Revenue (Cost part)",
-    color: "#fecaca", // Light red
-  },
-  profit: {
-    label: "Profit",
-    color: "#e04f4f", // Nexacore Red
-  },
+function presets() {
+  const now = new Date()
+  const today = toISODate(now)
+  const year = now.getFullYear()
+  const month = now.getMonth()
+  return [
+    { label: "Today", from: today, to: today },
+    { label: "Last 7 days", from: daysAgo(6), to: today },
+    { label: "Last 30 days", from: daysAgo(29), to: today },
+    { label: "This month", from: toISODate(new Date(year, month, 1)), to: today },
+    { label: "Last month", from: toISODate(new Date(year, month - 1, 1)), to: toISODate(new Date(year, month, 0)) },
+    { label: "This year", from: toISODate(new Date(year, 0, 1)), to: today },
+  ]
 }
 
-const EmptyState = ({ onRun }: { onRun: () => void }) => (
-  <div className="flex flex-col items-center justify-center min-h-[400px] text-center">
-    <div className="w-24 h-24 rounded-full bg-muted flex items-center justify-center mb-4">
-      <FileText className="h-12 w-12 text-muted-foreground" />
-    </div>
-    <h3 className="text-lg font-semibold text-foreground mb-2">No Report Data</h3>
-    <p className="text-muted-foreground max-w-sm mb-4">
-      Select your filters and click &quot;Apply Filters&quot; to generate the report.
-    </p>
-    <Button onClick={onRun}>
-      Run Report
-    </Button>
-  </div>
-)
+/** One entry per day or month of the period, including those without sales. */
+function chartData(report: SalesReport, from: string, to: string) {
+  const start = new Date(`${from}T00:00:00`)
+  const end = new Date(`${to}T00:00:00`)
+  const perMonth = (end.getTime() - start.getTime()) / 86_400_000 >= MAX_DAYS_IN_CHART
+  const keyLength = perMonth ? 7 : 10
+  const sums = new Map<string, number[]>()
 
-export function ReportsContent() {
-  const [activeTab, setActiveTab] = useState("sales-summary")
-  const [hasData, setHasData] = useState(true)
-  const [isSalesLoading, setIsSalesLoading] = useState(false)
-  const [salesSummary, setSalesSummary] = useState<SalesSummaryResponse[]>([])
-  const [period, setPeriod] = useState("this-month")
-
-  const loadSalesSummary = async () => {
-    setIsSalesLoading(true)
-    try {
-      const data = await ReportAPI.getSalesSummary()
-      setSalesSummary(data)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to load sales summary")
-    } finally {
-      setIsSalesLoading(false)
-    }
+  for (const date = new Date(start); date <= end; date.setDate(date.getDate() + 1)) {
+    sums.set(toISODate(date).slice(0, keyLength), [0, 0])
   }
+  for (const day of report.days) {
+    const sum = sums.get(day.date.slice(0, keyLength))
+    if (!sum) continue
+    sum[0] += day.sales
+    sum[1] += day.profit
+  }
+  return Array.from(sums, ([key, values]) => ({
+    label: perMonth
+      ? formatDate(`${key}-01`, { month: "short", year: "numeric" })
+      : formatDate(key, { day: "numeric", month: "short" }),
+    values,
+  }))
+}
+
+function EmptyRow({ columns, text }: { columns: number; text: string }) {
+  return (
+    <TableRow>
+      <TableCell colSpan={columns} className="py-8 text-center text-muted-foreground">{text}</TableCell>
+    </TableRow>
+  )
+}
+
+function SalesTab() {
+  const [range, setRange] = useState(() => ({ from: daysAgo(29), to: toISODate(new Date()) }))
+  const [loaded, setLoaded] = useState<{ from: string; to: string; report: SalesReport } | null>(null)
+  const money = useMoney()
+  const isValid = Boolean(range.from && range.to && range.from <= range.to)
 
   useEffect(() => {
-    if (activeTab === "sales-summary") {
-      void Promise.resolve().then(loadSalesSummary)
+    if (!isValid) return
+    let isCurrent = true
+    ReportAPI.getSales(range.from, range.to)
+      .then((report) => isCurrent && setLoaded({ ...range, report }))
+      .catch((error: Error) => isCurrent && toast.error(error.message))
+    return () => {
+      isCurrent = false
     }
-  }, [activeTab])
+  }, [range, isValid])
 
-  const chartData = salesSummary.map(item => ({
-    name: new Date(item.date).toLocaleDateString('en-US', { weekday: 'short' }),
-    sales: item.totalAmount
-  })).reverse().slice(-7) // Show last 7 days
+  const chart = useMemo(() => (loaded ? chartData(loaded.report, loaded.from, loaded.to) : []), [loaded])
+  const isStale = !loaded || loaded.from !== range.from || loaded.to !== range.to
+  const report = loaded?.report
+  const costKnownSales = report ? report.totals.sales - report.totals.salesWithoutCost : 0
 
-  const totalInvoices = salesSummary.reduce((sum, item) => sum + item.invoiceCount, 0)
-  const grandTotalAll = salesSummary.reduce((sum, item) => sum + item.totalAmount, 0)
+  const exportDays = () => {
+    if (!loaded) return
+    downloadCsv(`sales-${loaded.from}-to-${loaded.to}.csv`,
+      ["Date", "Invoices", "Sales before tax", "Tax", "Total", "Profit"],
+      loaded.report.days.map((day) => [day.date, day.invoices, day.sales, day.tax, day.grandTotal, day.profit]))
+  }
 
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat("en-LK", {
-      style: "currency",
-      currency: "LKR",
-      minimumFractionDigits: 2,
-    }).format(value)
+  const exportProducts = () => {
+    if (!loaded) return
+    downloadCsv(`item-profit-${loaded.from}-to-${loaded.to}.csv`,
+      ["SKU", "Item", "Quantity", "Sales before tax", "Cost", "Profit"],
+      loaded.report.products.map((row) => [row.sku, row.name, row.quantity, row.sales, row.cost, row.profit]))
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-800">Reports & Analytics</h1>
-        <Button variant="outline" size="sm">
-          <Download className="h-4 w-4 mr-2" />
-          Export PDF
-        </Button>
-      </div>
-
-      {/* Report Selector Tabs */}
       <Card>
-        <CardContent className="p-4">
-          <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="grid w-full grid-cols-4">
-              <TabsTrigger value="sales-summary" className="flex items-center gap-2">
-                <BarChart3 className="h-4 w-4" />
-                Sales Summary
-              </TabsTrigger>
-              <TabsTrigger value="stock-valuation" className="flex items-center gap-2">
-                <FileSpreadsheet className="h-4 w-4" />
-                Stock Valuation
-              </TabsTrigger>
-              <TabsTrigger value="profit-analysis" className="flex items-center gap-2">
-                <TrendingUp className="h-4 w-4" />
-                Profit Analysis
-              </TabsTrigger>
-              <TabsTrigger value="custom-export" className="flex items-center gap-2">
-                <Download className="h-4 w-4" />
-                Custom Export
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </CardContent>
-      </Card>
-
-      {/* Filters Row */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-4">
-              {/* Period Selector */}
-              <div className="flex items-center gap-1 p-1 bg-gray-100 rounded-lg">
-                <Button 
-                  variant={period === "this-month" ? "default" : "ghost"} 
-                  size="sm" 
-                  onClick={() => setPeriod("this-month")}
-                  className="text-xs h-8"
-                >
-                  This month
-                </Button>
-                <Button 
-                  variant={period === "last-7-days" ? "default" : "ghost"} 
-                  size="sm" 
-                  onClick={() => setPeriod("last-7-days")}
-                  className="text-xs h-8"
-                >
-                  Last 7 days
-                </Button>
-                <Button 
-                  variant={period === "last-3-months" ? "default" : "ghost"} 
-                  size="sm" 
-                  onClick={() => setPeriod("last-3-months")}
-                  className="text-xs h-8"
-                >
-                  Last 3 months
-                </Button>
-                <Button 
-                  variant={period === "custom" ? "default" : "ghost"} 
-                  size="sm" 
-                  onClick={() => setPeriod("custom")}
-                  className="text-xs h-8"
-                >
-                  Custom
-                </Button>
-              </div>
-
-              <div className="h-8 w-px bg-gray-200 mx-2" />
-
-              {/* Category Filter */}
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-gray-500 uppercase">Category:</span>
-                <Select defaultValue="all">
-                  <SelectTrigger className="w-32 h-8 text-xs">
-                    <SelectValue placeholder="All" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All</SelectItem>
-                    <SelectItem value="apparel">Apparel</SelectItem>
-                    <SelectItem value="electronics">Electronics</SelectItem>
-                    <SelectItem value="grocery">Grocery</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button size="sm" onClick={() => setHasData(true)}>
-                Apply Filters
-              </Button>
-            </div>
+        <CardContent className="flex flex-wrap items-end gap-3 p-4">
+          <div className="space-y-1">
+            <Label htmlFor="report-from">From</Label>
+            <Input id="report-from" type="date" className="w-40" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
           </div>
+          <div className="space-y-1">
+            <Label htmlFor="report-to">To</Label>
+            <Input id="report-to" type="date" className="w-40" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {presets().map(({ label, from, to }) => (
+              <Button key={label} size="sm" variant={range.from === from && range.to === to ? "default" : "outline"} onClick={() => setRange({ from, to })}>
+                {label}
+              </Button>
+            ))}
+          </div>
+          {!isValid && <p className="w-full text-sm text-destructive">Choose a start date that is not after the end date.</p>}
         </CardContent>
       </Card>
 
-      {/* Report Content Area */}
-      <div className="min-h-[500px]">
-          {!hasData ? (
-            <Card className="p-12">
-              <EmptyState onRun={() => setHasData(true)} />
-            </Card>
-          ) : (
-            <>
-              {/* Sales Summary Report */}
-              {activeTab === "sales-summary" && (
-                <div className="space-y-6">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-semibold">Sales Summary Report</h3>
-                    <Badge variant="secondary">
-                      {isSalesLoading ? "Loading..." : `${salesSummary.length} days recorded`}
-                    </Badge>
-                  </div>
-                  
-                  {/* Chart */}
-                  <div className="h-64 border rounded-lg p-4 bg-white">
-                    <ChartContainer config={chartConfig} className="h-full w-full">
-                      <BarChart data={chartData}>
-                        <XAxis dataKey="name" />
-                        <YAxis />
-                        <ChartTooltip content={<ChartTooltipContent />} />
-                        <Bar dataKey="sales" fill="var(--color-sales)" radius={4} />
-                      </BarChart>
-                    </ChartContainer>
-                  </div>
-
-                  {/* Table */}
-                  <Card>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Date</TableHead>
-                          <TableHead className="text-right">Invoice Count</TableHead>
-                          <TableHead className="text-right">Grand Total</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {isSalesLoading ? (
-                          <TableRow>
-                            <TableCell colSpan={3} className="text-center py-8 text-muted-foreground">
-                              Loading summary...
-                            </TableCell>
-                          </TableRow>
-                        ) : salesSummary.length === 0 ? (
-                          <TableRow>
-                            <TableCell colSpan={3} className="text-center py-8 text-muted-foreground">
-                              No sales data found for the selected period
-                            </TableCell>
-                          </TableRow>
-                        ) : (
-                          salesSummary.map((row, index) => (
-                            <TableRow key={index}>
-                              <TableCell>{row.date}</TableCell>
-                              <TableCell className="text-right">{row.invoiceCount}</TableCell>
-                              <TableCell className="text-right font-medium">{formatCurrency(row.totalAmount)}</TableCell>
-                            </TableRow>
-                          ))
-                        )}
-                      </TableBody>
-                      <TableFooter>
-                        <TableRow>
-                          <TableCell className="font-semibold">Total</TableCell>
-                          <TableCell className="text-right font-semibold">{totalInvoices}</TableCell>
-                          <TableCell className="text-right font-semibold">{formatCurrency(grandTotalAll)}</TableCell>
-                        </TableRow>
-                      </TableFooter>
-                    </Table>
-                  </Card>
-                </div>
-              )}
-
-              {/* Stock Valuation Report */}
-              {activeTab === "stock-valuation" && (
-                <div className="space-y-6">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-semibold">Stock Valuation Report</h3>
-                    <Badge variant="secondary">As of today</Badge>
-                  </div>
-
-                  <Card>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Item</TableHead>
-                          <TableHead>SKU</TableHead>
-                          <TableHead className="text-right">Qty on Hand</TableHead>
-                          <TableHead className="text-right">Total Value</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {stockValuationData.map((row, index) => (
-                          <TableRow key={index}>
-                            <TableCell className="font-medium">{row.item}</TableCell>
-                            <TableCell className="text-muted-foreground">{row.sku}</TableCell>
-                            <TableCell className="text-right">{row.qty}</TableCell>
-                            <TableCell className="text-right font-medium">{formatCurrency(row.totalValue)}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                      <TableFooter>
-                        <TableRow>
-                          <TableCell colSpan={3} className="text-right font-semibold">
-                            Total Inventory Value
-                          </TableCell>
-                          <TableCell className="text-right text-xl font-bold">
-                            {formatCurrency(387500)}
-                          </TableCell>
-                        </TableRow>
-                      </TableFooter>
-                    </Table>
-                  </Card>
-                </div>
-              )}
-
-              {/* Profit Analysis Report */}
-              {activeTab === "profit-analysis" && (
-                <div className="space-y-6">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-semibold">Profit Analysis Report</h3>
-                    <Badge variant="secondary">Overview</Badge>
-                  </div>
-
-                  {/* Profit Cards */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <Card className="bg-white border-gray-200">
-                      <CardContent className="p-6">
-                        <div className="flex flex-col gap-1">
-                          <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Total Potential Profit</p>
-                          <p className="text-3xl font-black text-[#e04f4f] mt-2">LKR 280,250</p>
-                          <div className="flex items-center gap-1 mt-4 text-[#e04f4f]">
-                            <TrendingUp className="h-3 w-3" />
-                            <span className="text-xs font-medium">24% increase from last month</span>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-
-                    <Card className="bg-white border-gray-200">
-                      <CardContent className="p-6">
-                        <div className="flex flex-col gap-1">
-                          <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Most Profitable SKU</p>
-                          <p className="text-3xl font-black text-[#e04f4f] mt-2">SKU-002</p>
-                          <div className="flex items-center gap-1 mt-4 text-[#e04f4f]">
-                            <Package className="h-3 w-3" />
-                            <span className="text-xs font-medium">Denim Jeans - Blue</span>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </div>
-
-                  {/* Weekly Revenue vs Profit Chart */}
-                  <Card>
-                    <CardHeader className="flex flex-row items-center justify-between pb-2">
-                      <div className="flex items-center gap-2">
-                        <BarChart3 className="h-5 w-5 text-[#e04f4f]" />
-                        <CardTitle className="text-lg font-bold">Weekly Revenue vs Profit</CardTitle>
-                      </div>
-                      <div className="flex items-center gap-4">
-                        <div className="flex items-center gap-1.5">
-                          <div className="h-3 w-3 rounded-full bg-[#fecaca]" />
-                          <span className="text-xs text-muted-foreground">Revenue</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <div className="h-3 w-3 rounded-full bg-[#e04f4f]" />
-                          <span className="text-xs text-muted-foreground">Profit</span>
-                        </div>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="pt-4">
-                      <div className="h-72 w-full">
-                        <ChartContainer config={profitChartConfig} className="h-full w-full">
-                          <BarChart data={weeklyProfitData} margin={{ top: 20, right: 0, left: 0, bottom: 0 }}>
-                            <XAxis 
-                              dataKey="day" 
-                              axisLine={false} 
-                              tickLine={false}
-                              tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12, fontWeight: 600 }}
-                              dy={10}
-                            />
-                            <YAxis hide />
-                            <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
-                            <Bar 
-                              dataKey="cost" 
-                              fill="#fecaca" 
-                              stackId="a"
-                              radius={[0, 0, 0, 0]} 
-                              barSize={40}
-                              background={{ fill: '#f8fafc', radius: 4 }}
-                            />
-                            <Bar 
-                              dataKey="profit" 
-                              fill="#e04f4f" 
-                              stackId="a"
-                              radius={[4, 4, 0, 0]} 
-                              barSize={40}
-                            />
-                          </BarChart>
-                        </ChartContainer>
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  {/* Item Profit Table */}
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Best Profitable 3 Items</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>SKU Number</TableHead>
-                            <TableHead>Item Name</TableHead>
-                            <TableHead className="text-right">Initial Cost</TableHead>
-                            <TableHead className="text-right">Sale Cost</TableHead>
-                            <TableHead className="text-right">Profit</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {profitAnalysisData.map((row, index) => (
-                            <TableRow key={index}>
-                              <TableCell className="font-mono text-xs">{row.sku}</TableCell>
-                              <TableCell className="font-medium">{row.item}</TableCell>
-                              <TableCell className="text-right">{formatCurrency(row.initialCost)}</TableCell>
-                              <TableCell className="text-right">{formatCurrency(row.saleCost)}</TableCell>
-                              <TableCell className="text-right font-bold text-[#e04f4f]">
-                                {formatCurrency(row.profit)}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                        <TableFooter>
-                          <TableRow>
-                            <TableCell colSpan={4} className="text-right font-semibold">Total Average Profit</TableCell>
-                            <TableCell className="text-right text-lg font-bold text-[#e04f4f]">
-                              {formatCurrency(570)}
-                            </TableCell>
-                          </TableRow>
-                        </TableFooter>
-                      </Table>
-                    </CardContent>
-                  </Card>
-                </div>
-              )}
-
-              {/* Custom Export */}
-              {activeTab === "custom-export" && (
-                <div className="space-y-6">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-semibold">Custom Export Builder</h3>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-6">
-                    <Card>
-                      <CardHeader>
-                        <CardTitle className="text-base">Select Data Source</CardTitle>
-                      </CardHeader>
-                      <CardContent className="space-y-4">
-                        <Select>
-                          <SelectTrigger>
-                            <SelectValue placeholder="Choose data source" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="invoices">Sales Invoices</SelectItem>
-                            <SelectItem value="items">Items & Stock</SelectItem>
-                            <SelectItem value="customers">Customers</SelectItem>
-                            <SelectItem value="suppliers">Suppliers</SelectItem>
-                            <SelectItem value="purchases">Purchase Orders</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </CardContent>
-                    </Card>
-
-                    <Card>
-                      <CardHeader>
-                        <CardTitle className="text-base">Select Fields</CardTitle>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="grid grid-cols-2 gap-2">
-                          {["Invoice #", "Date", "Customer", "Amount", "Tax", "Status", "Items", "Notes"].map((field) => (
-                            <label key={field} className="flex items-center gap-2 text-sm">
-                              <input type="checkbox" className="rounded border-input" defaultChecked />
-                              {field}
-                            </label>
-                          ))}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </div>
-
-                  <div className="flex justify-end gap-2">
-                    <Button variant="outline">Preview</Button>
-                    <Button>
-                      <Download className="h-4 w-4 mr-2" />
-                      Generate Export
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </>
+      {!report ? (
+        <p className="text-muted-foreground">Loading report...</p>
+      ) : (
+        <div className={`space-y-6 ${isStale ? "opacity-50" : ""}`} aria-busy={isStale}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatTile label="Sales before tax" value={money(report.totals.sales)} detail={`${report.totals.invoices} invoices, after discounts`} />
+            <StatTile label="Tax charged" value={money(report.totals.tax)} detail={`${money(report.totals.grandTotal)} including tax`} />
+            <StatTile label="Cost of items sold" value={money(report.totals.cost)} />
+            <StatTile
+              label="Profit"
+              value={money(report.totals.profit)}
+              detail={costKnownSales > 0 ? `${((report.totals.profit / costKnownSales) * 100).toFixed(1)}% of sales` : undefined}
+            />
+          </div>
+          {report.totals.salesWithoutCost > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Cost and profit leave out {money(report.totals.salesWithoutCost)} of older sales, because item costs were not recorded then.
+            </p>
           )}
-      </div>
+
+          <Card>
+            <CardHeader><CardTitle className="text-base">Sales and profit</CardTitle></CardHeader>
+            <CardContent><SalesChart data={chart} series={["Sales before tax", "Profit"]} /></CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="text-base">By item</CardTitle>
+              <Button variant="outline" size="sm" onClick={exportProducts} disabled={isStale || report.products.length === 0}>
+                <Download className="mr-2 h-4 w-4" />Export CSV
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>SKU</TableHead>
+                    <TableHead>Item</TableHead>
+                    <TableHead className="text-right">Quantity</TableHead>
+                    <TableHead className="text-right">Sales before tax</TableHead>
+                    <TableHead className="text-right">Cost</TableHead>
+                    <TableHead className="text-right">Profit</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {report.products.length === 0 && <EmptyRow columns={6} text="No sales in this period" />}
+                  {report.products.map((row, index) => (
+                    <TableRow key={index}>
+                      <TableCell className="font-mono text-sm">{row.sku ?? "-"}</TableCell>
+                      <TableCell className="font-medium">{row.name}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row.quantity.toLocaleString()}</TableCell>
+                      <TableCell className="text-right tabular-nums">{money(row.sales)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row.cost === null ? "-" : money(row.cost)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row.profit === null ? "-" : money(row.profit)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="text-base">By day</CardTitle>
+              <Button variant="outline" size="sm" onClick={exportDays} disabled={isStale || report.days.length === 0}>
+                <Download className="mr-2 h-4 w-4" />Export CSV
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead className="text-right">Invoices</TableHead>
+                    <TableHead className="text-right">Sales before tax</TableHead>
+                    <TableHead className="text-right">Tax</TableHead>
+                    <TableHead className="text-right">Total</TableHead>
+                    <TableHead className="text-right">Profit</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {report.days.length === 0 && <EmptyRow columns={6} text="No sales in this period" />}
+                  {report.days.map((day) => (
+                    <TableRow key={day.date}>
+                      <TableCell>{formatDate(day.date)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{day.invoices}</TableCell>
+                      <TableCell className="text-right tabular-nums">{money(day.sales)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{money(day.tax)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{money(day.grandTotal)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{money(day.profit)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function StockTab({ rows, lowOnly }: { rows: StockReportRow[] | null; lowOnly: boolean }) {
+  const money = useMoney()
+  if (!rows) return <p className="text-muted-foreground">Loading report...</p>
+
+  const shown = lowOnly ? rows.filter((row) => row.lowStock) : rows
+  const sum = (pick: (row: StockReportRow) => number) => shown.reduce((total, row) => total + pick(row), 0)
+  const costValue = sum((row) => row.costValue)
+  const salesValue = sum((row) => row.salesValue)
+
+  const exportRows = () =>
+    downloadCsv(`${lowOnly ? "low-stock" : "stock-value"}-${toISODate(new Date())}.csv`,
+      ["SKU", "Item", "Category", "In stock", "Reorder level", "Cost price", "Selling price", "Value at cost", "Value at selling price"],
+      shown.map((row) => [row.sku, row.name, row.category, row.stockOnHand, row.reorderLevel, row.costPrice, row.sellingPrice, row.costValue, row.salesValue]))
+
+  return (
+    <div className="space-y-6">
+      {!lowOnly && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <StatTile label="Units in stock" value={sum((row) => row.stockOnHand).toLocaleString()} detail={`${shown.length} items`} />
+          <StatTile label="Value at cost" value={money(costValue)} />
+          <StatTile label="Value at selling price" value={money(salesValue)} detail={`${money(salesValue - costValue)} more than cost`} />
+        </div>
+      )}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle className="text-base">{lowOnly ? "Items at or below their reorder level" : "Stock by item"}</CardTitle>
+          <Button variant="outline" size="sm" onClick={exportRows} disabled={shown.length === 0}>
+            <Download className="mr-2 h-4 w-4" />Export CSV
+          </Button>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>SKU</TableHead>
+                <TableHead>Item</TableHead>
+                <TableHead>Category</TableHead>
+                <TableHead className="text-right">In stock</TableHead>
+                <TableHead className="text-right">Reorder level</TableHead>
+                <TableHead className="text-right">Cost price</TableHead>
+                <TableHead className="text-right">Value at cost</TableHead>
+                <TableHead className="text-right">Value at selling price</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {shown.length === 0 && <EmptyRow columns={8} text={lowOnly ? "No items are low on stock" : "No items yet"} />}
+              {shown.map((row) => (
+                <TableRow key={row.sku}>
+                  <TableCell className="font-mono text-sm">{row.sku}</TableCell>
+                  <TableCell className="font-medium">
+                    {row.name}
+                    {row.lowStock && !lowOnly && (
+                      <Badge variant="outline" className="ml-2 gap-1"><AlertTriangle className="h-3 w-3 text-amber-600" />Low</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell>{row.category ?? "-"}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.stockOnHand.toLocaleString()}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.reorderLevel.toLocaleString()}</TableCell>
+                  <TableCell className="text-right tabular-nums">{money(row.costPrice)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{money(row.costValue)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{money(row.salesValue)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+export function ReportsContent() {
+  const firstTab = useSearchParams().get("tab") === "low-stock" ? "low-stock" : "sales"
+  const [stock, setStock] = useState<StockReportRow[] | null>(null)
+
+  useEffect(() => {
+    ReportAPI.getStock().then(setStock).catch((error: Error) => toast.error(error.message))
+  }, [])
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-semibold text-foreground">Reports</h1>
+      <Tabs defaultValue={firstTab}>
+        <TabsList>
+          <TabsTrigger value="sales">Sales &amp; Profit</TabsTrigger>
+          <TabsTrigger value="stock">Stock Value</TabsTrigger>
+          <TabsTrigger value="low-stock">Low Stock</TabsTrigger>
+        </TabsList>
+        <TabsContent value="sales" className="mt-4"><SalesTab /></TabsContent>
+        <TabsContent value="stock" className="mt-4"><StockTab rows={stock} lowOnly={false} /></TabsContent>
+        <TabsContent value="low-stock" className="mt-4"><StockTab rows={stock} lowOnly /></TabsContent>
+      </Tabs>
     </div>
   )
 }

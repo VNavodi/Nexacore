@@ -1,9 +1,11 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Sidebar } from "./sidebar"
 import { Header } from "./header"
+import { toast } from "sonner"
+import { refreshAppState } from "@/lib/app-state"
 
 interface DashboardLayoutProps {
   children: React.ReactNode
@@ -17,7 +19,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     const hasSession = Boolean(localStorage.getItem("token"))
     if (!hasSession) {
       router.replace("/login")
+      return
     }
+    refreshAppState().catch((error: Error) => toast.error(error.message))
   }, [router])
 
   return (
@@ -31,7 +35,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       >
         <Header />
         <main className="flex-1 p-6">
-          {children}
+          {/* Some screens read the address, which Next.js only allows inside Suspense. */}
+          <Suspense>{children}</Suspense>
         </main>
       </div>
     </div>

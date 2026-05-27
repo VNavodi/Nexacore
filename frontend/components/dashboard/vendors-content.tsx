@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
+import { useUrlSearch } from "@/hooks/use-url-search"
+import { useCanManage } from "@/lib/app-state"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import {
@@ -49,7 +51,8 @@ const productCategories = ["Electronics", "Grocery", "Kitchenware", "Apparel", "
 export function VendorsContent() {
   const productLineKeyRef = useRef(1)
   const [vendors, setVendors] = useState<VendorResponse[]>([])
-  const [searchQuery, setSearchQuery] = useState("")
+  const [searchQuery, setSearchQuery] = useUrlSearch()
+  const canManage = useCanManage()
   const [isTableLoading, setIsTableLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
@@ -250,10 +253,12 @@ export function VendorsContent() {
               />
             </div>
 
-            <Button onClick={openCreateDialog}>
-              <Plus className="mr-2 h-4 w-4" />
-              New Vendor
-            </Button>
+            {canManage && (
+              <Button onClick={openCreateDialog}>
+                <Plus className="mr-2 h-4 w-4" />
+                New Vendor
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -268,7 +273,7 @@ export function VendorsContent() {
                 <TableHead>Contact Number</TableHead>
                 <TableHead>Product Name</TableHead>
                 <TableHead>Category</TableHead>
-                <TableHead className="w-[100px] text-right">Actions</TableHead>
+                {canManage && <TableHead className="w-[100px] text-right">Actions</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -300,7 +305,7 @@ export function VendorsContent() {
                       </div>
                     </TableCell>
                     <TableCell>{vendor.suppliedProducts.map((product) => product.category).join(", ")}</TableCell>
-                    <TableCell>
+                    {canManage && <TableCell>
                       <div className="flex items-center justify-end gap-2">
                         <Button
                           variant="ghost"
@@ -319,7 +324,7 @@ export function VendorsContent() {
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
-                    </TableCell>
+                    </TableCell>}
                   </TableRow>
                 ))
               )}
