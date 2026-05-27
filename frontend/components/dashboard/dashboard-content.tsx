@@ -1,220 +1,157 @@
 "use client"
 
-import {
-  Package,
-  Clock,
-  Truck,
-  FileText,
-  ChevronDown,
-  Info,
-} from "lucide-react"
-import { Button } from "@/components/ui/button"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
+import { useEffect, useState } from "react"
+import Link from "next/link"
+import { AlertTriangle } from "lucide-react"
+import { SalesChart } from "@/components/dashboard/sales-chart"
+import { StatTile } from "@/components/dashboard/stat-tile"
+import { Badge } from "@/components/ui/badge"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Dashboard, ReportAPI } from "@/lib/api/reportAPI"
+import { useMoney } from "@/lib/app-state"
+import { formatDate } from "@/lib/format"
+
+const plural = (count: number, word: string) => `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`
 
 export function DashboardContent() {
+  const [data, setData] = useState<Dashboard | null>(null)
+  const [error, setError] = useState("")
+  const money = useMoney()
+
+  useEffect(() => {
+    ReportAPI.getDashboard().then(setData).catch((err: Error) => setError(err.message))
+  }, [])
+
+  if (!data) {
+    return <p className={error ? "text-destructive" : "text-muted-foreground"}>{error || "Loading dashboard..."}</p>
+  }
+
+  const { totals, dailySales, topProducts, recentInvoices } = data
+  const last30Days = dailySales.reduce((sum, day) => sum + day.total, 0)
+
   return (
-    <div className="flex flex-col gap-6">
-      {/* Sales Activity & Inventory Summary Row */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Sales Activity */}
-        <div className="lg:col-span-2">
-          <h2 className="mb-4 text-lg font-semibold text-gray-800">Sales Activity</h2>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <div className="flex flex-col items-center rounded-lg border border-gray-200 bg-white p-4">
-              <span className="text-3xl font-bold text-[#e04f4f]">228</span>
-              <span className="text-sm text-gray-500">Qty</span>
-              <div className="mt-2 flex items-center gap-1 text-xs text-gray-500">
-                <Clock className="h-3 w-3" />
-                <span>TO BE PACKED</span>
-              </div>
-            </div>
-            <div className="flex flex-col items-center rounded-lg border border-gray-200 bg-white p-4">
-              <span className="text-3xl font-bold text-[#3b82f6]">6</span>
-              <span className="text-sm text-gray-500">Pkgs</span>
-              <div className="mt-2 flex items-center gap-1 text-xs text-gray-500">
-                <Package className="h-3 w-3" />
-                <span>TO BE SHIPPED</span>
-              </div>
-            </div>
-            <div className="flex flex-col items-center rounded-lg border border-gray-200 bg-white p-4">
-              <span className="text-3xl font-bold text-[#3b82f6]">10</span>
-              <span className="text-sm text-gray-500">Pkgs</span>
-              <div className="mt-2 flex items-center gap-1 text-xs text-gray-500">
-                <Truck className="h-3 w-3" />
-                <span>TO BE DELIVERED</span>
-              </div>
-            </div>
-            <div className="flex flex-col items-center rounded-lg border border-gray-200 bg-white p-4">
-              <span className="text-3xl font-bold text-[#3b82f6]">474</span>
-              <span className="text-sm text-gray-500">Qty</span>
-              <div className="mt-2 flex items-center gap-1 text-xs text-gray-500">
-                <FileText className="h-3 w-3" />
-                <span>TO BE INVOICED</span>
-              </div>
-            </div>
-          </div>
-        </div>
+    <div className="space-y-6">
+      <h1 className="text-xl font-semibold text-foreground">Dashboard</h1>
 
-        {/* Inventory Summary */}
-        <div>
-          <h2 className="mb-4 text-lg font-semibold text-gray-800">Inventory Summary</h2>
-          <div className="flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-gray-500 uppercase">Quantity in Hand</span>
-              <span className="text-lg font-bold text-gray-900">10458...</span>
-            </div>
-            <div className="h-px bg-gray-200" />
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-gray-500 uppercase">Quantity to be Received</span>
-              <span className="text-lg font-bold text-gray-900">168</span>
-            </div>
-          </div>
-        </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <StatTile label="Sales today" value={money(totals.todaySales)} detail={plural(totals.todayInvoices, "invoice")} href="/sales-orders" />
+        <StatTile label="Sales this month" value={money(totals.monthSales)} detail={plural(totals.monthInvoices, "invoice")} href="/reports" />
+        <StatTile
+          label="Stock on hand"
+          value={plural(totals.stockUnits, "unit")}
+          detail={`${money(totals.stockValue)} at cost, ${plural(totals.products, "item")}`}
+          href="/items"
+        />
+        <StatTile
+          label="Low stock"
+          value={plural(totals.lowStockProducts, "item")}
+          detail={
+            totals.lowStockProducts > 0 ? (
+              <span className="inline-flex items-center gap-1">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                At or below the reorder level
+              </span>
+            ) : (
+              "Nothing to reorder"
+            )
+          }
+          href="/reports?tab=low-stock"
+        />
+        <StatTile
+          label="Open purchase orders"
+          value={totals.openPurchaseOrders.toLocaleString()}
+          detail={`${money(totals.openPurchaseValue)} in total`}
+          href="/purchase-orders"
+        />
       </div>
 
-      {/* Product Details & Top Selling Items Row */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Product Details */}
-        <div className="rounded-lg border border-gray-200 bg-white p-4">
-          <h3 className="mb-4 text-sm font-semibold uppercase text-gray-700">Product Details</h3>
-          <div className="flex items-center gap-8">
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-8">
-                <span className="text-sm text-[#e04f4f]">Low Stock Items</span>
-                <span className="text-sm font-semibold text-[#e04f4f]">3</span>
-              </div>
-              <div className="flex items-center justify-between gap-8">
-                <span className="text-sm text-gray-600">All Item Group</span>
-                <span className="text-sm font-semibold text-gray-900">39</span>
-              </div>
-              <div className="flex items-center justify-between gap-8">
-                <span className="text-sm text-gray-600">All Items</span>
-                <span className="text-sm font-semibold text-gray-900">190</span>
-              </div>
-              <div className="flex items-center justify-between gap-8">
-                <span className="flex items-center gap-1 text-sm text-[#e04f4f]">
-                  Unconfirmed Items
-                  <Info className="h-3 w-3" />
-                </span>
-                <span className="text-sm font-semibold text-[#e04f4f]">121</span>
-              </div>
-            </div>
-            {/* Donut Chart Placeholder */}
-            <div className="relative flex h-32 w-32 items-center justify-center">
-              <svg className="h-full w-full -rotate-90" viewBox="0 0 36 36">
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="15.91549430918954"
-                  fill="transparent"
-                  stroke="#e5e7eb"
-                  strokeWidth="3"
-                />
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="15.91549430918954"
-                  fill="transparent"
-                  stroke="#22c55e"
-                  strokeWidth="3"
-                  strokeDasharray="71 29"
-                  strokeLinecap="round"
-                />
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="15.91549430918954"
-                  fill="transparent"
-                  stroke="#3b82f6"
-                  strokeWidth="3"
-                  strokeDasharray="20 80"
-                  strokeDashoffset="-71"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <span className="absolute text-lg font-bold text-gray-700">71%</span>
-            </div>
-          </div>
-        </div>
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <Card className="xl:col-span-2">
+          <CardHeader>
+            <CardTitle className="text-base">Sales in the last 30 days</CardTitle>
+            <p className="text-sm text-muted-foreground">{money(last30Days)} including tax</p>
+          </CardHeader>
+          <CardContent>
+            <SalesChart
+              series={["Sales"]}
+              data={dailySales.map((day) => ({
+                label: formatDate(day.date, { day: "numeric", month: "short" }),
+                values: [day.total],
+              }))}
+            />
+          </CardContent>
+        </Card>
 
-        {/* Top Selling Items */}
-        <div className="rounded-lg border border-gray-200 bg-white p-4">
-          <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-sm font-semibold uppercase text-gray-700">Top Selling Items</h3>
-            <Button variant="ghost" size="sm" className="text-xs text-gray-500">
-              Previous Year
-              <ChevronDown className="ml-1 h-3 w-3" />
-            </Button>
-          </div>
-          <div className="grid grid-cols-3 gap-4">
-            <div className="flex flex-col items-center">
-              <div className="mb-2 h-16 w-16 rounded-lg bg-gray-100" />
-              <span className="text-xs text-gray-500 text-center truncate w-full">Hanswooly Cotton Cas...</span>
-              <span className="text-sm font-semibold text-gray-900">171 <span className="text-xs text-gray-500">pcs</span></span>
-            </div>
-            <div className="flex flex-col items-center">
-              <div className="mb-2 h-16 w-16 rounded-lg bg-gray-100" />
-              <span className="text-xs text-gray-500 text-center truncate w-full">Cutiepie Rompers-spo...</span>
-              <span className="text-sm font-semibold text-gray-900">45 <span className="text-xs text-gray-500">sets</span></span>
-            </div>
-            <div className="flex flex-col items-center">
-              <div className="mb-2 h-16 w-16 rounded-lg bg-gray-100" />
-              <span className="text-xs text-gray-500 text-center truncate w-full">Cut...</span>
-              <span className="text-sm font-semibold text-gray-900">32 <span className="text-xs text-gray-500">pcs</span></span>
-            </div>
-          </div>
-        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Top selling items</CardTitle>
+            <p className="text-sm text-muted-foreground">Last 30 days, by quantity</p>
+          </CardHeader>
+          <CardContent>
+            {topProducts.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No sales yet.</p>
+            ) : (
+              <ol className="space-y-4">
+                {topProducts.map((product, index) => (
+                  <li key={index} className="text-sm">
+                    <div className="flex justify-between gap-3">
+                      <span className="truncate font-medium">{product.name}</span>
+                      <span className="shrink-0 tabular-nums">{product.quantity.toLocaleString()} sold</span>
+                    </div>
+                    <div className="mt-1.5 h-2">
+                      <div
+                        className="h-full rounded-r"
+                        style={{ background: "var(--viz-1)", width: `${(product.quantity / topProducts[0].quantity) * 100}%` }}
+                      />
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">{money(product.sales)} before tax</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Purchase Order & Sales Order Row */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Purchase Order */}
-        <div className="rounded-lg border border-gray-200 bg-white p-4">
-          <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-sm font-semibold uppercase text-gray-700">Purchase Order</h3>
-            <Button variant="ghost" size="sm" className="text-xs text-gray-500">
-              This Month
-              <ChevronDown className="ml-1 h-3 w-3" />
-            </Button>
-          </div>
-          <div className="flex flex-col items-center py-4">
-            <span className="text-sm text-gray-500">Quantity Ordered</span>
-            <span className="text-4xl font-bold text-[#e04f4f]">652.00</span>
-          </div>
-        </div>
-
-        {/* Sales Order */}
-        <div className="rounded-lg border border-gray-200 bg-white p-4">
-          <h3 className="mb-4 text-sm font-semibold uppercase text-gray-700">Sales Order</h3>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Latest invoices</CardTitle>
+        </CardHeader>
+        <CardContent>
           <Table>
             <TableHeader>
-              <TableRow className="border-gray-200 hover:bg-transparent">
-                <TableHead className="text-xs text-gray-500 font-medium">Channel</TableHead>
-                <TableHead className="text-xs text-gray-500 font-medium text-center">Draft</TableHead>
-                <TableHead className="text-xs text-gray-500 font-medium text-center">Confirmed</TableHead>
-                <TableHead className="text-xs text-gray-500 font-medium text-center">Packed</TableHead>
-                <TableHead className="text-xs text-gray-500 font-medium text-center">Shipped</TableHead>
+              <TableRow>
+                <TableHead>Invoice #</TableHead>
+                <TableHead>Customer</TableHead>
+                <TableHead>Date</TableHead>
+                <TableHead className="text-right">Total</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              <TableRow className="border-gray-100">
-                <TableCell className="text-sm text-gray-700">Direct sales</TableCell>
-                <TableCell className="text-sm text-gray-900 text-center">0</TableCell>
-                <TableCell className="text-sm text-gray-900 text-center">50</TableCell>
-                <TableCell className="text-sm text-gray-900 text-center">0</TableCell>
-                <TableCell className="text-sm text-gray-900 text-center">0</TableCell>
-              </TableRow>
+              {recentInvoices.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">No invoices yet</TableCell>
+                </TableRow>
+              ) : (
+                recentInvoices.map((invoice) => (
+                  <TableRow key={invoice.id}>
+                    <TableCell>
+                      <Link className="font-medium hover:underline" href={`/sales-orders?q=${encodeURIComponent(invoice.invoiceNumber)}`}>
+                        {invoice.invoiceNumber}
+                      </Link>
+                      {invoice.status === "CANCELLED" && <Badge variant="destructive" className="ml-2">Cancelled</Badge>}
+                    </TableCell>
+                    <TableCell>{invoice.customerName}</TableCell>
+                    <TableCell>{formatDate(invoice.invoiceDate)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{money(invoice.grandTotal)}</TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
     </div>
   )
 }
