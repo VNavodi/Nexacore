@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react"
 import { Search, Download, Plus, Pencil, Trash2, Settings2, Loader2, CheckCircle2, AlertCircle, RefreshCw, Barcode, History, RotateCcw } from "lucide-react"
 import JsBarcode from "jsbarcode"
 import { toast } from "sonner"
+import { useUrlSearch } from "@/hooks/use-url-search"
+import { useAppState, useCanManage, useMoney } from "@/lib/app-state"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -48,10 +50,9 @@ import {
 } from "@/lib/api/productAPI"
 
 function getStockLevelStyle(stockOnHand: number, reorderLevel: number) {
-  if (stockOnHand <= 0) return "bg-red-500 text-white"
-  // if (stockOnHand <= reorderLevel) return "bg-red-500 text-white"
-  if (stockOnHand > reorderLevel ) return "bg-green-100 text-green-700"
-  return "bg-slate-100 text-slate-700"
+  if (stockOnHand <= 0) return "bg-red-600 text-white"
+  if (stockOnHand <= reorderLevel) return "bg-amber-100 text-amber-800"
+  return "bg-green-100 text-green-700"
 }
 
 const movementLabels: Record<StockMovement["type"], string> = {
@@ -108,7 +109,10 @@ export function ItemsContent() {
   const [isTableLoading, setIsTableLoading] = useState(true)
   const [isGeneratingSku, setIsGeneratingSku] = useState(false)
   const [products, setProducts] = useState<ProductResponse[]>([])
-  const [searchQuery, setSearchQuery] = useState("")
+  const [searchQuery, setSearchQuery] = useUrlSearch()
+  const canManage = useCanManage()
+  const money = useMoney()
+  const defaultReorderLevel = useAppState().settings?.lowStockThreshold ?? 0
   const [categoryFilter, setCategoryFilter] = useState("all")
   const [showInactive, setShowInactive] = useState(false)
   const [historyItem, setHistoryItem] = useState<ProductResponse | null>(null)
@@ -238,7 +242,7 @@ export function ItemsContent() {
         costPrice: parseFloat(costPrice),
         sellingPrice: parseFloat(sellingPrice),
         openingStock: isEditing ? undefined : parseInt(openingStock),
-        reorderLevel: reorderLevel ? parseInt(reorderLevel) : 0,
+        reorderLevel: reorderLevel.trim() ? parseInt(reorderLevel) : null,
       }
 
       if (isEditing && editingProductId !== null) {
@@ -293,7 +297,7 @@ export function ItemsContent() {
     setCostPrice(product.costPrice.toString())
     setSellingPrice(product.sellingPrice.toString())
     setOpeningStock(product.stockOnHand.toString())
-    setReorderLevel((product.reorderLevel ?? 0).toString())
+    setReorderLevel(product.reorderLevel?.toString() ?? "")
     setIsEditing(true)
     setEditingProductId(product.id)
     setIsModalOpen(true)
@@ -477,18 +481,14 @@ export function ItemsContent() {
               <Button variant="ghost" onClick={() => setShowInactive(!showInactive)}>
                 {showInactive ? "Hide inactive" : "Show inactive"}
               </Button>
-              <Button variant="outline" onClick={() => setIsSheetOpen(true)}>
+              {canManage && <><Button variant="outline" onClick={() => setIsSheetOpen(true)}>
                 <Settings2 className="mr-2 h-4 w-4" />
                 Stock Adjustment
               </Button>
-              {/* <Button variant="outline">
-                <Download className="mr-2 h-4 w-4" />
-                Export CSV
-              </Button> */}
               <Button onClick={handleOpenModal}>
                 <Plus className="mr-2 h-4 w-4" />
                 New Item
-              </Button>
+              </Button></>}
             </div>
           </div>
         </CardContent>
@@ -504,6 +504,8 @@ export function ItemsContent() {
                 <TableHead className="w-[120px]">SKU</TableHead>
                 <TableHead>Item Name</TableHead>
                 <TableHead className="w-[140px]">Category</TableHead>
+                <TableHead className="text-right">Cost Price</TableHead>
+                <TableHead className="text-right">Selling Price</TableHead>
                 <TableHead className="w-[120px] text-center">Barcode</TableHead>
                 <TableHead className="w-[150px] text-center">Stock Level</TableHead>
                 {isSyncVisible && <TableHead className="w-[140px] text-center">Sync Status</TableHead>}
@@ -513,13 +515,13 @@ export function ItemsContent() {
             <TableBody>
               {isTableLoading ? (
                 <TableRow>
-                  <TableCell colSpan={isSyncVisible ? 7 : 6} className="text-center py-8 text-muted-foreground">
+                  <TableCell colSpan={isSyncVisible ? 9 : 8} className="text-center py-8 text-muted-foreground">
                     Loading items...
                   </TableCell>
                 </TableRow>
               ) : filteredProducts.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={isSyncVisible ? 7 : 6} className="text-center py-8 text-muted-foreground">
+                  <TableCell colSpan={isSyncVisible ? 9 : 8} className="text-center py-8 text-muted-foreground">
                     No items found
                   </TableCell>
                 </TableRow>
@@ -533,6 +535,8 @@ export function ItemsContent() {
                     {!item.active && <Badge variant="secondary" className="ml-2">Inactive</Badge>}
                   </TableCell>
                   <TableCell>{item.category}</TableCell>
+                  <TableCell className="text-right tabular-nums">{money(item.costPrice)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{money(item.sellingPrice)}</TableCell>
                   <TableCell className="text-center">
                     <Button 
                       variant="outline" 
@@ -545,7 +549,7 @@ export function ItemsContent() {
                     </Button>
                   </TableCell>
                   <TableCell className="text-center">
-                    <span className={`px-3 py-1 rounded-full text-xs font-semibold ${getStockLevelStyle(item.stockOnHand, item.reorderLevel)}`}>
+                    <span className={`px-3 py-1 rounded-full text-xs font-semibold ${getStockLevelStyle(item.stockOnHand, item.reorderLevel ?? defaultReorderLevel)}`}>
                       {item.stockOnHand} in stock
                     </span>
                   </TableCell>
@@ -569,9 +573,9 @@ export function ItemsContent() {
                       >
                         <History className="h-4 w-4" />
                       </Button>
-                      <Button 
-                        variant="ghost" 
-                        size="icon" 
+                      {canManage && <><Button
+                        variant="ghost"
+                        size="icon"
                         className="h-8 w-8"
                         title="Edit"
                         onClick={() => handleEditClick(item)}
@@ -598,7 +602,7 @@ export function ItemsContent() {
                         >
                           <RotateCcw className="h-4 w-4" />
                         </Button>
-                      )}
+                      )}</>}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -689,7 +693,8 @@ export function ItemsContent() {
                 <Input
                   id="reorderLevel"
                   type="number"
-                  placeholder="0"
+                  min={0}
+                  placeholder={`${defaultReorderLevel} (from settings)`}
                   value={reorderLevel}
                   onChange={(e) => setReorderLevel(e.target.value)}
                 />

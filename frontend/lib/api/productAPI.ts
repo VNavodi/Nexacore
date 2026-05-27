@@ -13,7 +13,8 @@ export interface ProductRequest {
   sellingPrice: number;
   /** Only used when the product is created. */
   openingStock?: number;
-  reorderLevel: number;
+  /** Null means the low stock level from settings. */
+  reorderLevel: number | null;
 }
 
 export interface StockAdjustmentRequest {
@@ -32,7 +33,8 @@ export interface ProductResponse {
   category: string;
   costPrice: number;
   sellingPrice: number;
-  reorderLevel: number;
+  /** Null means the low stock level from settings. */
+  reorderLevel: number | null;
   stockOnHand: number;
   active: boolean;
   createdAt: string;
