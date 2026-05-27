@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Download, PackageCheck, Plus, Search, Trash2 } from "lucide-react"
+import { Download, PackageCheck, Plus, Printer, Search, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -40,39 +40,13 @@ import {
 import { Eye } from "lucide-react"
 import { apiRequest } from "@/lib/api/client"
 import { ProductAPI, ProductResponse } from "@/lib/api/productAPI"
+import { PurchaseOrder } from "@/lib/api/purchaseAPI"
 import { VendorAPI, VendorResponse } from "@/lib/api/vendorAPI"
+import { useUrlSearch } from "@/hooks/use-url-search"
+import { useCanManage, useMoney, useTax } from "@/lib/app-state"
+import { downloadCsv } from "@/lib/csv"
+import { toISODate } from "@/lib/format"
 import { toast } from "sonner"
-
-type PurchaseOrderLine = {
-  id: number
-  productId: number | null
-  itemName: string
-  orderedQty: number
-  unitCost: number
-  expectedDate: string | null
-  receivedQty: number
-  lineTotal: number
-}
-
-type PurchaseOrder = {
-  id: number
-  poNumber: string
-  vendorId: number | null
-  supplier: string
-  orderDate: string
-  expectedDeliveryDate: string | null
-  deliveryAddress: string
-  paymentTerms: string
-  internalNotes: string
-  supplierInstructions: string
-  termsAndConditions: string
-  status: string
-  totalItems: number
-  subtotal: number
-  tax: number
-  grandTotal: number
-  items: PurchaseOrderLine[]
-}
 
 type FormLine = {
   id: number
@@ -119,7 +93,10 @@ export function PurchasesContent() {
   const [isLoading, setIsLoading] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState("")
-  const [search, setSearch] = useState("")
+  const [search, setSearch] = useUrlSearch()
+  const canManage = useCanManage()
+  const money = useMoney()
+  const currentTax = useTax("PURCHASES")
   const [supplierFilter, setSupplierFilter] = useState("all")
   const [statusFilter, setStatusFilter] = useState("all")
   const [isNewPOModalOpen, setIsNewPOModalOpen] = useState(false)
@@ -134,7 +111,7 @@ export function PurchasesContent() {
   const [receiveQuantities, setReceiveQuantities] = useState<Record<number, string>>({})
 
   const [vendorId, setVendorId] = useState("")
-  const [orderDate, setOrderDate] = useState(new Date().toISOString().split("T")[0])
+  const [orderDate, setOrderDate] = useState(toISODate(new Date()))
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState("")
   const [deliveryAddress, setDeliveryAddress] = useState("")
   const [paymentTerms, setPaymentTerms] = useState("")
@@ -156,7 +133,12 @@ export function PurchasesContent() {
     () => orderLines.reduce((sum, line) => sum + line.orderedQty * line.unitCost, 0),
     [orderLines]
   )
-  const tax = subtotal * 0.1
+  // A placed order keeps the tax it was placed with.
+  const editedOrder = purchaseOrders.find((po) => po.id === editingId)
+  const taxRule = editedOrder && editedOrder.status !== "draft"
+    ? { rate: editedOrder.taxRate, label: editedOrder.taxLabel ?? "" }
+    : currentTax
+  const tax = (subtotal * taxRule.rate) / 100
   const grandTotal = subtotal + tax
   const hasReceivedGoods = orderLines.some((line) => line.receivedQty > 0)
 
@@ -282,7 +264,7 @@ export function PurchasesContent() {
 
   const resetForm = () => {
     setVendorId("")
-    setOrderDate(new Date().toISOString().split("T")[0])
+    setOrderDate(toISODate(new Date()))
     setExpectedDeliveryDate("")
     setDeliveryAddress("")
     setPaymentTerms("")
@@ -356,7 +338,7 @@ export function PurchasesContent() {
     setIsEditing(true)
     setEditingId(po.id)
     setVendorId(po.vendorId ? String(po.vendorId) : "")
-    setOrderDate(po.orderDate ?? new Date().toISOString().split("T")[0])
+    setOrderDate(po.orderDate ?? toISODate(new Date()))
     setExpectedDeliveryDate(po.expectedDeliveryDate ?? "")
     setDeliveryAddress(po.deliveryAddress ?? "")
     setPaymentTerms(po.paymentTerms ?? "")
@@ -438,6 +420,13 @@ export function PurchasesContent() {
     }
   }
 
+  const handleExport = () =>
+    downloadCsv(`purchase-orders-${toISODate(new Date())}.csv`,
+      ["PO #", "Supplier", "Order date", "Expected delivery", "Status", "Total items", "Subtotal", "Tax", "Grand total"],
+      filteredOrders.map((po) => [
+        po.poNumber, po.supplier, po.orderDate, po.expectedDeliveryDate, po.status, po.totalItems, po.subtotal, po.tax, po.grandTotal,
+      ]))
+
   const handleDeletePurchaseOrder = async (id: number) => {
     if (!confirm("Delete this purchase order? This action cannot be undone.")) return
     setIsSaving(true)
@@ -503,14 +492,16 @@ export function PurchasesContent() {
             </div>
 
             <div className="flex items-center gap-2">
-              <Button variant="outline" disabled>
+              <Button variant="outline" onClick={handleExport} disabled={filteredOrders.length === 0}>
                 <Download className="h-4 w-4 mr-2" />
                 Export CSV
               </Button>
-              <Button onClick={openNewModal}>
-                <Plus className="h-4 w-4 mr-2" />
-                New Purchase Order
-              </Button>
+              {canManage && (
+                <Button onClick={openNewModal}>
+                  <Plus className="h-4 w-4 mr-2" />
+                  New Purchase Order
+                </Button>
+              )}
             </div>
           </div>
         </CardContent>
@@ -559,10 +550,10 @@ export function PurchasesContent() {
                     <TableCell>{po.expectedDeliveryDate || "-"}</TableCell>
                     <TableCell className="text-center">{po.totalItems}</TableCell>
                     <TableCell>{getStatusBadge(po.status)}</TableCell>
-                    <TableCell className="text-right">${po.grandTotal.toFixed(2)}</TableCell>
+                    <TableCell className="text-right">{money(po.grandTotal)}</TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-2">
-                        {(po.status === "ordered" || po.status === "partial") && (
+                        {canManage && (po.status === "ordered" || po.status === "partial") && (
                           <Button variant="outline" size="sm" onClick={() => openReceiveDialog(po)}>
                             <PackageCheck className="h-4 w-4 mr-1" />
                             Receive
@@ -571,12 +562,17 @@ export function PurchasesContent() {
                         <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openPurchaseDetails(po)}>
                           <Eye className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEditModal(po)}>
+                        <Button asChild variant="ghost" size="icon" className="h-8 w-8">
+                          <a href={`/print/purchase-order/${po.id}`} target="_blank" title="Print" aria-label={`Print ${po.poNumber}`}>
+                            <Printer className="h-4 w-4" />
+                          </a>
+                        </Button>
+                        {canManage && <><Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEditModal(po)}>
                           <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
                         </Button>
                         <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => handleDeletePurchaseOrder(po.id)}>
                           <Trash2 className="h-4 w-4" />
-                        </Button>
+                        </Button></>}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -621,7 +617,7 @@ export function PurchasesContent() {
                 </div>
                 <div>
                   <p className="text-muted-foreground">Grand Total</p>
-                  <p className="font-medium">${selectedPurchaseOrder.grandTotal.toFixed(2)}</p>
+                  <p className="font-medium">{money(selectedPurchaseOrder.grandTotal)}</p>
                 </div>
               </div>
 
@@ -637,11 +633,11 @@ export function PurchasesContent() {
                         <div>
                           <p className="font-medium">{line.itemName}</p>
                           <p className="text-xs text-muted-foreground">
-                            Qty {line.orderedQty} × ${line.unitCost.toFixed(2)}
+                            Qty {line.orderedQty} × {money(line.unitCost)}
                           </p>
                         </div>
                         <div className="text-right">
-                          <p className="font-medium">${line.lineTotal.toFixed(2)}</p>
+                          <p className="font-medium">{money(line.lineTotal)}</p>
                           <p className="text-xs text-muted-foreground">
                             Received: {line.receivedQty}/{line.orderedQty}
                           </p>
@@ -655,15 +651,15 @@ export function PurchasesContent() {
               <div className="space-y-3 rounded-lg border p-4 text-sm">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Subtotal</span>
-                  <span>${selectedPurchaseOrder.subtotal.toFixed(2)}</span>
+                  <span>{money(selectedPurchaseOrder.subtotal)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Tax</span>
-                  <span>${selectedPurchaseOrder.tax.toFixed(2)}</span>
+                  <span className="text-muted-foreground">{selectedPurchaseOrder.taxLabel || "Tax"}</span>
+                  <span>{money(selectedPurchaseOrder.tax)}</span>
                 </div>
                 <div className="flex justify-between font-semibold">
                   <span>Grand Total</span>
-                  <span>${selectedPurchaseOrder.grandTotal.toFixed(2)}</span>
+                  <span>{money(selectedPurchaseOrder.grandTotal)}</span>
                 </div>
               </div>
 
@@ -727,7 +723,7 @@ export function PurchasesContent() {
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <div className="rounded-lg border p-4 space-y-1">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Open Commitment Value</p>
-              <p className="text-2xl font-semibold">${commitmentSummary.openCommitmentValue.toFixed(2)}</p>
+              <p className="text-2xl font-semibold">{money(commitmentSummary.openCommitmentValue)}</p>
               <p className="text-xs text-muted-foreground">Across {commitmentSummary.openOrdersCount} active orders</p>
             </div>
             <div className="rounded-lg border p-4 space-y-1">
@@ -744,7 +740,7 @@ export function PurchasesContent() {
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Supplier</p>
               <p className="text-lg font-semibold truncate">{commitmentSummary.topSupplierName}</p>
               <p className="text-xs text-muted-foreground">
-                ${commitmentSummary.topSupplierValue.toFixed(2)} across {commitmentSummary.topSupplierOrders} orders
+                {money(commitmentSummary.topSupplierValue)} across {commitmentSummary.topSupplierOrders} orders
               </p>
             </div>
           </div>
@@ -766,7 +762,7 @@ export function PurchasesContent() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Total Active Value</span>
-                  <span>${commitmentSummary.openCommitmentValue.toFixed(2)}</span>
+                  <span>{money(commitmentSummary.openCommitmentValue)}</span>
                 </div>
               </div>
             </div>
@@ -787,7 +783,7 @@ export function PurchasesContent() {
                         <p className="text-xs text-muted-foreground">{po.supplier}</p>
                       </div>
                       <div className="text-right">
-                        <p className="font-medium">${po.grandTotal.toFixed(2)}</p>
+                        <p className="font-medium">{money(po.grandTotal)}</p>
                         <p className="text-xs text-muted-foreground">{po.expectedDeliveryDate}</p>
                       </div>
                     </div>
@@ -919,7 +915,7 @@ export function PurchasesContent() {
                     </div>
                     <div className="flex items-center justify-between">
                       <p className="text-sm text-muted-foreground">
-                        Line Total: <span className="font-medium text-foreground">${(line.orderedQty * line.unitCost).toFixed(2)}</span>
+                        Line Total: <span className="font-medium text-foreground">{money(line.orderedQty * line.unitCost)}</span>
                       </p>
                       <Button
                         variant="ghost"
@@ -938,15 +934,15 @@ export function PurchasesContent() {
               <div className="border rounded-lg p-4 space-y-1 text-sm">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Subtotal</span>
-                  <span>${subtotal.toFixed(2)}</span>
+                  <span>{money(subtotal)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">VAT (10%)</span>
-                  <span>${tax.toFixed(2)}</span>
+                  <span className="text-muted-foreground">{taxRule.label || "Tax"}</span>
+                  <span>{money(tax)}</span>
                 </div>
                 <div className="border-t pt-2 flex justify-between font-semibold">
                   <span>Grand Total</span>
-                  <span>${grandTotal.toFixed(2)}</span>
+                  <span>{money(grandTotal)}</span>
                 </div>
               </div>
             </div>

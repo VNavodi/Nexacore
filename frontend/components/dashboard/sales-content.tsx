@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Plus, Trash2, Eye, TrendingDown } from "lucide-react"
+import { Plus, Printer, Trash2, Eye, TrendingDown } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -23,10 +23,15 @@ import {
 } from "@/components/ui/dialog"
 import { FieldGroup, Field, FieldLabel } from "@/components/ui/field"
 import { toast } from "sonner"
-import { apiRequest } from "@/lib/api/client"
+import { ChosenCustomer, CustomerPicker } from "@/components/dashboard/customer-picker"
+import { useUrlSearch } from "@/hooks/use-url-search"
+import { Customer, CustomerAPI } from "@/lib/api/customerAPI"
+import { getDiscountAmount, Invoice, InvoiceAPI } from "@/lib/api/invoiceAPI"
 import { ProductAPI } from "@/lib/api/productAPI"
+import { useCanManage, useMoney, useTax } from "@/lib/app-state"
+import { formatDate, toISODate } from "@/lib/format"
 
-interface InvoiceItem {
+interface InvoiceLine {
   id: string
   skuNumber: string
   itemName: string
@@ -38,47 +43,30 @@ interface InvoiceItem {
   stockOnHand: number | null
 }
 
-interface InvoiceRecord {
-  id: number
-  invoiceNumber: string
-  customerName: string
-  invoiceDate: string
-  grandTotal: number
-  subtotal: number
-  status: "CONFIRMED" | "CANCELLED"
-  items: {
-    skuNumber: string
-    itemName: string
-    qty: number
-    unitPrice: number
-    discount: number
-    lineTotal: number
-  }[]
-}
-
-function fetchInvoices() {
-  return apiRequest<InvoiceRecord[]>("/invoices", { errorMessage: "Failed to load invoice list" })
-}
-
 export function SalesContent() {
-  const [invoiceItems, setInvoiceItems] = useState<InvoiceItem[]>([])
-  const [invoiceRecords, setInvoiceRecords] = useState<InvoiceRecord[]>([])
+  const [invoiceItems, setInvoiceItems] = useState<InvoiceLine[]>([])
+  const [invoiceRecords, setInvoiceRecords] = useState<Invoice[]>([])
   const [isLoadingInvoices, setIsLoadingInvoices] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
-  const [viewingInvoice, setViewingInvoice] = useState<InvoiceRecord | null>(null)
+  const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null)
 
   const [filterStartDate, setFilterStartDate] = useState("")
   const [filterEndDate, setFilterEndDate] = useState("")
   const [appliedStartDate, setAppliedStartDate] = useState("")
   const [appliedEndDate, setAppliedEndDate] = useState("")
 
-  const [customerName, setCustomerName] = useState("")
-  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().split("T")[0])
+  const [customer, setCustomer] = useState<ChosenCustomer | null>(null)
+  const [customers, setCustomers] = useState<Customer[]>([])
+  const [search, setSearch] = useUrlSearch()
+  const canManage = useCanManage()
+  const money = useMoney()
+  const taxRule = useTax("SALES")
+  const [invoiceDate, setInvoiceDate] = useState(() => toISODate(new Date()))
 
   const loadInvoices = async () => {
     setIsLoadingInvoices(true)
     try {
-      const data = await fetchInvoices()
+      const data = await InvoiceAPI.getInvoices()
       setInvoiceRecords(data)
     } catch {
       toast.error("Failed to load invoice list")
@@ -89,10 +77,13 @@ export function SalesContent() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void fetchInvoices()
+      void InvoiceAPI.getInvoices()
         .then((data) => setInvoiceRecords(data))
         .catch(() => toast.error("Failed to load invoice list"))
         .finally(() => setIsLoadingInvoices(false))
+      void CustomerAPI.getCustomers()
+        .then(setCustomers)
+        .catch((error: Error) => toast.error(error.message))
     }, 0)
 
     return () => clearTimeout(timer)
@@ -109,7 +100,7 @@ export function SalesContent() {
     setInvoiceItems(invoiceItems.filter((item) => item.id !== id))
   }
 
-  const updateInvoiceItem = (id: string, field: keyof InvoiceItem, value: string | number) => {
+  const updateInvoiceItem = (id: string, field: keyof InvoiceLine, value: string | number) => {
     setInvoiceItems(
       invoiceItems.map((item) => {
         if (item.id !== id) return item
@@ -155,10 +146,11 @@ export function SalesContent() {
 
   const subtotalBeforeDiscount = invoiceItems.reduce((s, i) => s + i.qty * i.unitPrice, 0)
   const discountAmount = invoiceItems.reduce((s, i) => s + (i.qty * i.unitPrice * i.discount) / 100, 0)
-  const grandTotal = subtotalBeforeDiscount - discountAmount
+  const tax = ((subtotalBeforeDiscount - discountAmount) * taxRule.rate) / 100
+  const grandTotal = subtotalBeforeDiscount - discountAmount + tax
 
   const handleConfirmSale = async () => {
-    if (!customerName) { toast.error("Please enter customer name"); return }
+    if (!customer) { toast.error("Please choose a customer"); return }
     if (invoiceItems.length === 0) { toast.error("Please add at least one item."); return }
     if (invoiceItems.some((i) => !i.itemName.trim() || i.qty <= 0 || i.unitPrice <= 0)) {
       toast.error("Each line needs a valid SKU and a quantity.")
@@ -167,17 +159,16 @@ export function SalesContent() {
 
     setIsSaving(true)
     try {
-      const saved = await apiRequest<InvoiceRecord>("/invoices", {
-        method: "POST",
-        errorMessage: "Failed to save invoice.",
-        body: {
-          customerName,
-          invoiceDate,
-          items: invoiceItems.map(({ skuNumber, qty, discount }) => ({ skuNumber, qty, discount })),
-        },
+      const saved = await InvoiceAPI.createInvoice({
+        customerId: customer.id,
+        customerName: customer.name,
+        invoiceDate,
+        items: invoiceItems.map(({ skuNumber, qty, discount }) => ({ skuNumber, qty, discount })),
       })
-      toast.success("Sale confirmed!", { description: `Invoice ${saved.invoiceNumber} saved and stock updated.` })
-      setCustomerName("")
+      toast.success("Sale confirmed!", { description: `Invoice ${saved.invoiceNumber} saved and stock updated.`,
+        action: { label: "Print", onClick: () => window.open(`/print/invoice/${saved.id}`, "_blank") },
+      })
+      setCustomer(null)
       setInvoiceItems([])
       await loadInvoices()
     } catch (error) {
@@ -187,10 +178,10 @@ export function SalesContent() {
     }
   }
 
-  const handleCancelInvoice = async (invoice: InvoiceRecord) => {
+  const handleCancelInvoice = async (invoice: Invoice) => {
     if (!window.confirm(`Cancel invoice ${invoice.invoiceNumber}? Its items go back into stock. This cannot be undone.`)) return
     try {
-      await apiRequest(`/invoices/${invoice.id}/cancel`, { method: "POST", errorMessage: "Failed to cancel invoice." })
+      await InvoiceAPI.cancelInvoice(invoice.id)
       toast.success(`Invoice ${invoice.invoiceNumber} cancelled`)
       await loadInvoices()
     } catch (error) {
@@ -199,7 +190,7 @@ export function SalesContent() {
   }
 
   const handleCancel = () => {
-    setCustomerName("")
+    setCustomer(null)
     setInvoiceItems([])
   }
 
@@ -209,6 +200,8 @@ export function SalesContent() {
   }
 
   const filteredInvoices = invoiceRecords.filter(invoice => {
+    const query = search.trim().toLowerCase()
+    if (!invoice.invoiceNumber.toLowerCase().includes(query) && !invoice.customerName.toLowerCase().includes(query)) return false
     if (appliedStartDate && invoice.invoiceDate < appliedStartDate) return false
     if (appliedEndDate && invoice.invoiceDate > appliedEndDate) return false
     return true
@@ -226,7 +219,12 @@ export function SalesContent() {
             <FieldGroup>
               <Field>
                 <FieldLabel>Customer</FieldLabel>
-                <Input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Enter customer name" />
+                <CustomerPicker
+                  customers={customers}
+                  value={customer}
+                  onChange={setCustomer}
+                  onCustomerAdded={(added) => setCustomers((current) => [...current, added])}
+                />
               </Field>
             </FieldGroup>
             <FieldGroup>
@@ -284,7 +282,7 @@ export function SalesContent() {
                     <TableCell>
                       <Input type="number" placeholder="Discount %" value={item.discount === 0 ? "" : item.discount} onChange={(e) => updateInvoiceItem(item.id, "discount", parseNum(e.target.value))} min={0} max={100} />
                     </TableCell>
-                    <TableCell className="text-right font-medium">Rs. {item.lineTotal.toLocaleString()}</TableCell>
+                    <TableCell className="text-right font-medium">{money(item.lineTotal)}</TableCell>
                     <TableCell>
                       <Button variant="ghost" size="icon" onClick={() => removeInvoiceItem(item.id)} className="h-8 w-8 text-muted-foreground hover:text-destructive">
                         <Trash2 className="h-4 w-4" />
@@ -305,16 +303,22 @@ export function SalesContent() {
             <div className="w-80 space-y-3">
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Subtotal (Before Discount)</span>
-                <span>Rs. {subtotalBeforeDiscount.toLocaleString()}</span>
+                <span>{money(subtotalBeforeDiscount)}</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Discount Amount</span>
-                <span>- Rs. {discountAmount.toLocaleString()}</span>
+                <span>{money(-discountAmount)}</span>
               </div>
+              {taxRule.rate > 0 && (
+                <div className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">{taxRule.label}</span>
+                  <span>{money(tax)}</span>
+                </div>
+              )}
               <div className="border-t pt-3">
                 <div className="flex justify-between">
                   <span className="text-xl font-bold">Grand Total</span>
-                  <span className="text-xl font-bold">Rs. {grandTotal.toLocaleString()}</span>
+                  <span className="text-xl font-bold">{money(grandTotal)}</span>
                 </div>
               </div>
             </div>
@@ -332,6 +336,12 @@ export function SalesContent() {
       {/* Customer Invoice List */}
       <Card>
         <CardContent className="p-4 flex items-center justify-end gap-3">
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search invoice # or customer..."
+            className="mr-auto w-72"
+          />
           <Input
             type="date"
             value={filterStartDate}
@@ -400,19 +410,17 @@ export function SalesContent() {
                       </TableCell>
                       <TableCell className="font-medium">{invoice.customerName}</TableCell>
                       <TableCell className="text-muted-foreground">
-                        {new Date(invoice.invoiceDate).toLocaleDateString("en-LK", {
-                          year: "numeric", month: "short", day: "numeric",
-                        })}
+                        {formatDate(invoice.invoiceDate)}
                       </TableCell>
                       <TableCell className="text-right font-bold">
-                        Rs. {Number(invoice.grandTotal).toLocaleString()}
+                        {money(invoice.grandTotal)}
                       </TableCell>
                       <TableCell className="text-right">
                         <Button variant="outline" size="sm" onClick={() => setViewingInvoice(invoice)}>
                           <Eye className="mr-1.5 h-3.5 w-3.5" />
                           View Order
                         </Button>
-                        {invoice.status === "CONFIRMED" && (
+                        {canManage && invoice.status === "CONFIRMED" && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -441,9 +449,7 @@ export function SalesContent() {
               <DialogDescription>
                 Customer: <span className="font-medium text-foreground">{viewingInvoice.customerName}</span>
                 &nbsp;·&nbsp;
-                Date: {new Date(viewingInvoice.invoiceDate).toLocaleDateString("en-LK", {
-                  year: "numeric", month: "long", day: "numeric",
-                })}
+                Date: {formatDate(viewingInvoice.invoiceDate)}
               </DialogDescription>
             </DialogHeader>
 
@@ -465,9 +471,9 @@ export function SalesContent() {
                       <TableCell className="font-mono text-xs">{item.skuNumber || "—"}</TableCell>
                       <TableCell className="font-medium">{item.itemName}</TableCell>
                       <TableCell className="text-center">{item.qty}</TableCell>
-                      <TableCell className="text-right">Rs. {Number(item.unitPrice).toLocaleString()}</TableCell>
-                      <TableCell className="text-center text-muted-foreground">{item.discount}%</TableCell>
-                      <TableCell className="text-right font-medium">Rs. {Number(item.lineTotal).toLocaleString()}</TableCell>
+                      <TableCell className="text-right">{money(item.unitPrice)}</TableCell>
+                      <TableCell className="text-center text-muted-foreground">{item.discount ?? 0}%</TableCell>
+                      <TableCell className="text-right font-medium">{money(item.lineTotal)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -478,13 +484,33 @@ export function SalesContent() {
               <div className="w-64 space-y-2 text-sm">
                 <div className="flex justify-between text-muted-foreground">
                   <span>Subtotal</span>
-                  <span>Rs. {Number(viewingInvoice.subtotal).toLocaleString()}</span>
+                  <span>{money(viewingInvoice.subtotal)}</span>
                 </div>
+                {getDiscountAmount(viewingInvoice) >= 0.005 && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Discount</span>
+                    <span>{money(-getDiscountAmount(viewingInvoice))}</span>
+                  </div>
+                )}
+                {viewingInvoice.taxLabel && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>{viewingInvoice.taxLabel}</span>
+                    <span>{money(viewingInvoice.tax)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between font-bold border-t pt-2">
                   <span>Grand Total</span>
-                  <span>Rs. {Number(viewingInvoice.grandTotal).toLocaleString()}</span>
+                  <span>{money(viewingInvoice.grandTotal)}</span>
                 </div>
               </div>
+            </div>
+            <div className="flex justify-end">
+              <Button asChild variant="outline">
+                <a href={`/print/invoice/${viewingInvoice.id}`} target="_blank">
+                  <Printer className="mr-2 h-4 w-4" />
+                  Print
+                </a>
+              </Button>
             </div>
           </DialogContent>
         </Dialog>
