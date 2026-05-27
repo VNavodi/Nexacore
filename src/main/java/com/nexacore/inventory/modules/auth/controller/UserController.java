@@ -1,6 +1,7 @@
 package com.nexacore.inventory.modules.auth.controller;
 
 import com.nexacore.inventory.modules.auth.dto.CreateUserRequest;
+import com.nexacore.inventory.modules.auth.dto.ResetPasswordRequest;
 import com.nexacore.inventory.modules.auth.dto.UpdateUserRequest;
 import com.nexacore.inventory.modules.auth.dto.UserResponse;
 import com.nexacore.inventory.modules.auth.service.UserService;
@@ -37,6 +38,13 @@ public class UserController {
     @PostMapping
     public ResponseEntity<UserResponse> createUser(@Valid @RequestBody CreateUserRequest request, Authentication authentication) {
         return ResponseEntity.status(HttpStatus.CREATED).body(userService.createUser(request, authentication.getName()));
+    }
+
+    /** For users who forgot their password. */
+    @PostMapping("/{id}/password")
+    public ResponseEntity<Void> resetPassword(@PathVariable Long id, @Valid @RequestBody ResetPasswordRequest request) {
+        userService.resetPassword(id, request.newPassword());
+        return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/{id}")

@@ -1,13 +1,17 @@
 package com.nexacore.inventory.modules.auth.service;
 
+import com.nexacore.inventory.modules.auth.dto.ChangePasswordRequest;
 import com.nexacore.inventory.modules.auth.dto.LoginRequest;
 import com.nexacore.inventory.modules.auth.dto.LoginResponse;
 import com.nexacore.inventory.modules.auth.dto.RegisterRequest;
+import com.nexacore.inventory.modules.auth.dto.UpdateProfileRequest;
 import com.nexacore.inventory.modules.auth.dto.UserProfileResponse;
 import com.nexacore.inventory.modules.auth.model.AppUser;
 import com.nexacore.inventory.modules.auth.model.Role;
 import com.nexacore.inventory.modules.auth.repository.AppUserRepository;
 import com.nexacore.inventory.modules.auth.security.JwtUtil;
+import com.nexacore.inventory.modules.settings.service.SettingsService;
+import com.nexacore.inventory.modules.shared.exception.ConflictException;
 import com.nexacore.inventory.modules.shared.exception.ForbiddenException;
 import com.nexacore.inventory.modules.shared.exception.NotFoundException;
 import com.nexacore.inventory.modules.shared.exception.UnauthorizedException;
@@ -20,13 +24,15 @@ public class AuthService {
 
     private final AppUserRepository appUserRepository;
     private final UserService userService;
+    private final SettingsService settingsService;
     private final JwtUtil jwtUtil;
     private final PasswordEncoder passwordEncoder;
 
     public AuthService(AppUserRepository appUserRepository, UserService userService,
-                       JwtUtil jwtUtil, PasswordEncoder passwordEncoder) {
+                       SettingsService settingsService, JwtUtil jwtUtil, PasswordEncoder passwordEncoder) {
         this.appUserRepository = appUserRepository;
         this.userService = userService;
+        this.settingsService = settingsService;
         this.jwtUtil = jwtUtil;
         this.passwordEncoder = passwordEncoder;
     }
@@ -58,6 +64,7 @@ public class AuthService {
             .phoneNumber(request.phoneNumber().trim())
             .role(Role.ADMIN)
             .build(), password);
+        settingsService.setCompanyName(request.companyName().trim());
         return new LoginResponse(jwtUtil.generateToken(user.getUsername()));
     }
 
@@ -76,9 +83,37 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public UserProfileResponse getCurrentUserProfile(String username) {
-        AppUser user = appUserRepository.findByUsernameIgnoreCase(username)
-            .orElseThrow(() -> new NotFoundException("User not found"));
+        return toProfile(findUser(username));
+    }
 
+    @Transactional
+    public UserProfileResponse updateProfile(String username, UpdateProfileRequest request) {
+        AppUser user = findUser(username);
+        String email = request.email().trim();
+        if (!email.equalsIgnoreCase(user.getEmail()) && appUserRepository.existsByEmailIgnoreCase(email)) {
+            throw new ConflictException("Email already exists");
+        }
+        user.setFullName(request.fullName().trim());
+        user.setEmail(email);
+        user.setPhoneNumber(request.phoneNumber() == null || request.phoneNumber().isBlank() ? null : request.phoneNumber().trim());
+        return toProfile(user);
+    }
+
+    @Transactional
+    public void changePassword(String username, ChangePasswordRequest request) {
+        AppUser user = findUser(username);
+        if (!passwordEncoder.matches(request.currentPassword().trim(), user.getPasswordHash())) {
+            throw new IllegalArgumentException("The current password is incorrect");
+        }
+        userService.setPassword(user, request.newPassword());
+    }
+
+    private AppUser findUser(String username) {
+        return appUserRepository.findByUsernameIgnoreCase(username)
+            .orElseThrow(() -> new NotFoundException("User not found"));
+    }
+
+    private UserProfileResponse toProfile(AppUser user) {
         return new UserProfileResponse(
             user.getUsername(),
             user.getFullName(),

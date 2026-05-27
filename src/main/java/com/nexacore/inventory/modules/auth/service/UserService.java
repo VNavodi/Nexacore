@@ -63,6 +63,22 @@ public class UserService {
         return UserResponse.from(appUserRepository.save(user));
     }
 
+    @Transactional
+    public void resetPassword(Long id, String newPassword) {
+        AppUser user = appUserRepository.findById(id)
+            .orElseThrow(() -> new NotFoundException("User not found with id: " + id));
+        setPassword(user, newPassword);
+    }
+
+    /** Trimmed because login() trims too. */
+    void setPassword(AppUser user, String password) {
+        String trimmed = password.trim();
+        if (trimmed.length() < 6) {
+            throw new IllegalArgumentException("The password must have at least 6 characters");
+        }
+        user.setPasswordHash(passwordEncoder.encode(trimmed));
+    }
+
     AppUser saveNewUser(AppUser user, String password) {
         if (appUserRepository.existsByUsernameIgnoreCase(user.getUsername())) {
             throw new ConflictException("Username already exists");
