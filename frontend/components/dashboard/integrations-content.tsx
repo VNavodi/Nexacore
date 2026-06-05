@@ -1,243 +1,235 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { 
-  RefreshCw, 
-  Copy, 
-  Key, 
-  Webhook, 
-  ExternalLink, 
-  AlertCircle, 
-  ShieldCheck,
-  Zap,
-  ArrowRightLeft
-} from "lucide-react"
+import { useEffect, useState } from "react"
+import Link from "next/link"
+import { Copy, Loader2, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
-import { Switch } from "@/components/ui/switch"
-import { Separator } from "@/components/ui/separator"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { API_BASE_URL } from "@/lib/api/client"
+import { ExternalOrder, IntegrationAPI, OrderStatus } from "@/lib/api/integrationAPI"
+import { setAppState, useAppState, useCanManage, useMoney } from "@/lib/app-state"
+
+const webhookUrl = `${API_BASE_URL}/sales/webhook`
+
+const exampleOrder = `{
+  "orderId": "1001",
+  "source": "POS",
+  "customerName": "Kamal Perera",
+  "items": [
+    { "sku": "SKU-001", "quantity": 2, "unitPrice": 150.00 }
+  ],
+  "totalAmount": 300.00
+}`
+
+const statuses: Record<OrderStatus, { label: string; className: string }> = {
+  CONFLICT: { label: "Needs attention", className: "border-amber-200 bg-amber-50 text-amber-800" },
+  FAILED: { label: "Failed", className: "border-red-200 bg-red-50 text-red-700" },
+  PENDING: { label: "Will be retried", className: "border-blue-200 bg-blue-50 text-blue-700" },
+  SUCCESS: { label: "Invoiced", className: "border-green-200 bg-green-50 text-green-700" },
+  DISMISSED: { label: "Dismissed", className: "text-muted-foreground" },
+  LEGACY: { label: "Not invoiced", className: "text-muted-foreground" },
+}
+
+const formatTime = (time: string) =>
+  new Date(time).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
+
+const showError = (error: unknown) => toast.error(error instanceof Error ? error.message : "Something went wrong")
 
 export function IntegrationsContent() {
-  const [webhookUrl] = useState("https://yourapi.com/api/v1/sales/webhook")
-  const [secretKey, setSecretKey] = useState(() => "sk_live_51pX9v..." + Math.random().toString(36).substring(7))
-  const [isConnecting, setIsConnecting] = useState(false)
-  const [isConnected, setIsConnected] = useState(true)
-  const [autoSyncEnabled, setAutoSyncEnabled] = useState(true)
+  const { integrationStatus: status } = useAppState()
+  const canManage = useCanManage()
+  const money = useMoney()
+  const [orders, setOrders] = useState<ExternalOrder[] | null>(null)
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [busyId, setBusyId] = useState<number | null>(null)
+
+  const load = async () => {
+    try {
+      const [newOrders, integrationStatus] = await Promise.all([IntegrationAPI.getOrders(), IntegrationAPI.getStatus()])
+      setOrders(newOrders)
+      setAppState({ integrationStatus })
+    } catch (error) {
+      showError(error)
+    }
+  }
 
   useEffect(() => {
-    void Promise.resolve(localStorage.getItem("nexacore_auto_sync_enabled")).then((savedSync) => {
-      if (savedSync !== null) {
-        setAutoSyncEnabled(savedSync === "true")
-      }
-    })
+    void Promise.resolve().then(load)
   }, [])
 
-  const handleSyncToggle = (checked: boolean) => {
-    setAutoSyncEnabled(checked)
-    localStorage.setItem("nexacore_auto_sync_enabled", String(checked))
-    // Dispatch a custom event to notify other components (like ItemsContent)
-    window.dispatchEvent(new Event("syncSettingsChanged"))
+  const refresh = async () => {
+    setIsRefreshing(true)
+    await load()
+    setIsRefreshing(false)
   }
 
-  const handleCopy = (text: string, label: string) => {
-    navigator.clipboard.writeText(text)
-    toast.success(`${label} copied to clipboard`)
+  const run = async (order: ExternalOrder, action: () => Promise<ExternalOrder>) => {
+    setBusyId(order.id)
+    try {
+      const result = await action()
+      if (result.status === "SUCCESS") toast.success(`${result.invoiceNumber} was made for order ${order.orderId}`)
+      else if (result.status === "DISMISSED") toast.success(`Order ${order.orderId} dismissed`)
+      else toast.error(result.message ?? "The order could not be processed")
+    } catch (error) {
+      showError(error)
+    }
+    await load()
+    setBusyId(null)
   }
 
-  const regenerateKey = () => {
-    const newKey = "sk_live_" + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15)
-    setSecretKey(newKey)
-    toast.info("New secret key generated. Remember to update your POS settings.")
+  const handleDismiss = (order: ExternalOrder) => {
+    if (window.confirm(`Dismiss order ${order.orderId}? No invoice will be made and stock will not change. This cannot be undone.`)) {
+      void run(order, () => IntegrationAPI.dismiss(order.id))
+    }
   }
 
-  const testConnection = () => {
-    setIsConnecting(true)
-    setTimeout(() => {
-      setIsConnecting(false)
-      setIsConnected(true)
-      toast.success("Connection test successful! Your POS is communicating with the stock module.")
-    }, 1500)
+  const handleCopy = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(`${label} copied`)
+    } catch {
+      toast.error("The browser did not allow copying")
+    }
   }
+
+  const numbers = [
+    { label: "Need attention", value: status?.needsAttention },
+    { label: "Waiting for a retry", value: status?.pending },
+    { label: "Received today", value: status?.receivedToday },
+    { label: "Last order", value: status && (status.lastReceivedAt ? formatTime(status.lastReceivedAt) : "None yet") },
+  ]
 
   return (
-    <div className="p-6 space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight">Integrations</h1>
-        <p className="text-muted-foreground">Manage connections between your POS system and inventory.</p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Main Configuration Card */}
-        <Card className="md:col-span-2">
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="p-2 bg-primary/10 rounded-lg">
-                  <Webhook className="h-5 w-5 text-primary" />
-                </div>
-                <div>
-                  <CardTitle>POS Webhook Integration</CardTitle>
-                  <CardDescription>Connect your Point of Sale system to automate stock updates.</CardDescription>
-                </div>
-              </div>
-              <Badge 
-                variant="outline" 
-                className={isConnected 
-                    ? "bg-green-500/10 text-green-600 border-green-200" 
-                    : "bg-red-500/10 text-red-600 border-red-200"
-                }
-              >
-                {isConnected ? "Connected" : "Disconnected"}
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="space-y-4">
-              <div className="grid gap-2">
-                <Label htmlFor="webhook-url">Webhook Endpoint URL</Label>
-                <div className="flex gap-2">
-                  <Input 
-                    id="webhook-url" 
-                    value={webhookUrl} 
-                    readOnly 
-                    className="bg-muted font-mono text-xs"
-                  />
-                  <Button variant="outline" size="icon" onClick={() => handleCopy(webhookUrl, "Webhook URL")}>
-                    <Copy className="h-4 w-4" />
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">Provide this URL to your POS provider's webhook settings.</p>
-              </div>
-
-              <div className="grid gap-2">
-                <Label htmlFor="secret-key">HMAC Secret Key</Label>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Input 
-                      id="secret-key" 
-                      type="password"
-                      value={secretKey} 
-                      readOnly 
-                      className="bg-muted font-mono text-xs pr-10"
-                    />
-                    <Key className="absolute right-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                  </div>
-                  <Button variant="outline" size="icon" onClick={() => handleCopy(secretKey, "Secret Key")}>
-                    <Copy className="h-4 w-4" />
-                  </Button>
-                  <Button variant="outline" onClick={regenerateKey}>
-                    <RefreshCw className="h-4 w-4 mr-2" />
-                    Regenerate
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">Used to sign and verify payloads for secure communication.</p>
-              </div>
-            </div>
-
-            <Separator />
-
-            <div className="space-y-4">
-              <h3 className="text-sm font-medium">Sync Settings</h3>
-              <div className="grid gap-4">
-                <div className="flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <Label>Automatic Stock Update</Label>
-                    <p className="text-xs text-muted-foreground">Item and stock updates sync automatically with the POS system.</p>
-                  </div>
-                  <Switch 
-                    checked={autoSyncEnabled} 
-                    onCheckedChange={handleSyncToggle}
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <Label>Automatic Sale Detection</Label>
-                    <p className="text-xs text-muted-foreground">When a sale happens, data is received here from the POS system.</p>
-                  </div>
-                  <Switch defaultChecked />
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <Label>Automatic Purchases Detection</Label>
-                    <p className="text-xs text-muted-foreground">Sync the purchases.</p>
-                  </div>
-                  <Switch />
-                </div>
-              </div>
-            </div>
-          </CardContent>
-          <CardHeader className="pt-0">
-             <div className="flex justify-end gap-3 border-t pt-6">
-                <Button variant="outline" onClick={testConnection} disabled={isConnecting}>
-                  {isConnecting ? <RefreshCw className="h-4 w-4 mr-2 animate-spin" /> : <Zap className="h-4 w-4 mr-2" />}
-                  Test Connection
-                </Button>
-                <Button>Save Configuration</Button>
-             </div>
-          </CardHeader>
-        </Card>
-
-        {/* Sidebar Info Cards */}
-        <div className="space-y-6">
-          <Card className="bg-primary/[0.02] border-primary/20">
-            <CardHeader>
-              <CardTitle className="text-sm flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-primary" />
-                Security Information
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="text-xs text-muted-foreground leading-relaxed space-y-2">
-              <p>All communication is encrypted via TLS 1.3. We use HMAC-SHA256 signatures to verify that incoming requests originate from your POS system.</p>
-              <p>Do not share your Secret Key. If compromised, regenerate it immediately to prevent unauthorized stock adjustments.</p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm flex items-center gap-2">
-                <ArrowRightLeft className="h-4 w-4 text-primary" />
-                Connection Health
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex justify-between items-center text-xs">
-                <span className="text-muted-foreground">Last Sync</span>
-                <span className="font-medium">2 minutes ago</span>
-              </div>
-              <div className="flex justify-between items-center text-xs">
-                <span className="text-muted-foreground">Total Events (24h)</span>
-                <span className="font-medium">1,284</span>
-              </div>
-              <div className="flex justify-between items-center text-xs">
-                <span className="text-muted-foreground">Error Rate</span>
-                <span className="text-green-600 font-medium">0.02%</span>
-              </div>
-              <Button variant="ghost" className="w-full text-xs h-8 text-primary" size="sm">
-                View Integration Logs
-                <ExternalLink className="h-3 w-3 ml-2" />
-              </Button>
-            </CardContent>
-          </Card>
-
-          <Card className="border-yellow-200 bg-yellow-50/30">
-            <CardContent className="pt-6">
-              <div className="flex gap-3">
-                <AlertCircle className="h-5 w-5 text-yellow-600 shrink-0" />
-                <div className="space-y-1">
-                  <p className="text-xs font-semibold text-yellow-900">Sync Pending</p>
-                  <p className="text-[11px] text-yellow-700 leading-normal">
-                    There are 4 stock events currently in the retry queue waiting for processing.
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+    <div className="space-y-6">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-foreground">Integrations</h1>
+          <p className="text-sm text-muted-foreground">Orders from your POS or website become invoices and reduce stock.</p>
         </div>
+        <Button variant="outline" onClick={() => void refresh()} disabled={isRefreshing}>
+          <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+          Refresh
+        </Button>
       </div>
+
+      {status && !status.enabled && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Orders are refused because the server has no webhook secret. Set NEXACORE_WEBHOOK_SECRET in the .env file and restart the server.
+        </div>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {numbers.map(({ label, value }) => (
+          <Card key={label}>
+            <CardContent>
+              <p className="text-sm text-muted-foreground">{label}</p>
+              <p className="mt-1 text-xl font-semibold">{value ?? "-"}</p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Orders</CardTitle>
+          <CardDescription>
+            Orders that need attention come first. Correct the problem, for example by adding the item or its stock, and then press Retry.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Order</TableHead>
+                <TableHead>Received</TableHead>
+                <TableHead>Items</TableHead>
+                <TableHead className="text-right">Total</TableHead>
+                <TableHead>Status</TableHead>
+                {canManage && <TableHead className="text-right">Actions</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {!orders?.length && (
+                <TableRow>
+                  <TableCell colSpan={canManage ? 6 : 5} className="py-8 text-center text-muted-foreground">
+                    {orders ? "No orders received yet" : "Loading orders..."}
+                  </TableCell>
+                </TableRow>
+              )}
+              {orders?.map((order) => (
+                <TableRow key={order.id}>
+                  <TableCell>
+                    <p className="font-medium">{order.orderId ?? "-"}</p>
+                    <p className="text-xs text-muted-foreground">{[order.source, order.customerName].filter(Boolean).join(" · ")}</p>
+                  </TableCell>
+                  <TableCell>{formatTime(order.receivedAt)}</TableCell>
+                  <TableCell className="max-w-[200px] whitespace-normal break-words">
+                    {order.items.map((item) => `${item.sku} × ${item.quantity}`).join(", ") || "-"}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{order.totalAmount === null ? "-" : money(order.totalAmount)}</TableCell>
+                  <TableCell className="max-w-[320px] whitespace-normal">
+                    <Badge variant="outline" className={statuses[order.status].className}>{statuses[order.status].label}</Badge>
+                    {order.invoiceNumber && (
+                      <Link className="ml-2 font-medium hover:underline" href={`/sales-orders?q=${encodeURIComponent(order.invoiceNumber)}`}>
+                        {order.invoiceNumber}
+                      </Link>
+                    )}
+                    {order.message && <p className="mt-1 text-xs text-muted-foreground">{order.message}</p>}
+                    {order.resolvedBy && <p className="mt-1 text-xs text-muted-foreground">By {order.resolvedBy}</p>}
+                  </TableCell>
+                  {canManage && (
+                    <TableCell className="text-right">
+                      {["CONFLICT", "FAILED", "PENDING"].includes(order.status) && (
+                        <div className="flex items-center justify-end gap-2">
+                          {busyId === order.id && <Loader2 className="h-4 w-4 animate-spin" />}
+                          {order.conflictType === "TOTAL_MISMATCH" && (
+                            <Button size="sm" disabled={busyId !== null} onClick={() => void run(order, () => IntegrationAPI.retry(order.id, true))}>
+                              Use invoice total
+                            </Button>
+                          )}
+                          <Button size="sm" variant="outline" disabled={busyId !== null} onClick={() => void run(order, () => IntegrationAPI.retry(order.id, false))}>
+                            Retry
+                          </Button>
+                          <Button size="sm" variant="ghost" disabled={busyId !== null} onClick={() => handleDismiss(order)}>
+                            Dismiss
+                          </Button>
+                        </div>
+                      )}
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Connect a POS or website</CardTitle>
+          <CardDescription>For the person who programs the POS. It must be able to reach this server over the network.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          <div className="flex items-center gap-2">
+            <code className="overflow-x-auto rounded bg-muted px-3 py-2">POST {webhookUrl}</code>
+            <Button variant="ghost" size="icon" title="Copy address" onClick={() => void handleCopy(webhookUrl, "Address")}>
+              <Copy className="h-4 w-4" />
+            </Button>
+          </div>
+          <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+            <li>
+              Send the header <code>X-Signature</code>: the Base64 HMAC-SHA256 of the exact request body, made with NEXACORE_WEBHOOK_SECRET from the server&apos;s .env file.
+            </li>
+            <li>Only orderId and items with sku and quantity are required. Without unitPrice, the item&apos;s selling price is used.</li>
+            <li>Send an order again if there is no answer or an error. The same source and orderId never make a second invoice.</li>
+            <li>To try it, run <code>node scripts/send-test-order.mjs SKU 1</code> in the project folder. This makes a real invoice.</li>
+          </ul>
+          <pre className="overflow-x-auto rounded bg-muted p-3 text-xs">{exampleOrder}</pre>
+        </CardContent>
+      </Card>
     </div>
   )
 }

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Search, Download, Plus, Pencil, Trash2, Settings2, Loader2, CheckCircle2, AlertCircle, RefreshCw, Barcode, History, RotateCcw } from "lucide-react"
+import { Search, Download, Plus, Pencil, Trash2, Settings2, Loader2, Barcode, History, RotateCcw } from "lucide-react"
 import JsBarcode from "jsbarcode"
 import { toast } from "sonner"
 import { useUrlSearch } from "@/hooks/use-url-search"
@@ -63,45 +63,6 @@ const movementLabels: Record<StockMovement["type"], string> = {
   ADJUSTMENT: "Adjustment",
 }
 
-function getSyncStatusBadge(status: string) {
-  switch (status) {
-    case "Synced":
-      return (
-        <Badge variant="outline" className="bg-green-50 text-green-600 border-green-200 gap-1 px-2 py-1 h-auto font-medium">
-          <CheckCircle2 className="h-3.5 w-3.5" />
-          Synced
-        </Badge>
-      )
-    case "Sync Failed":
-      return (
-        <button 
-          onClick={() => toast.error("Sync failed: Connection timeout with POS system.", {
-            description: "Click to retry synchronization.",
-            action: {
-              label: "Retry",
-              onClick: () => toast.success("Retrying sync...")
-            }
-          })}
-          className="transition-transform active:scale-95"
-        >
-          <Badge variant="outline" className="bg-red-50 text-red-600 border-red-200 gap-1 px-2 py-1 h-auto font-medium cursor-pointer">
-            <AlertCircle className="h-3.5 w-3.5" />
-            Sync Failed
-          </Badge>
-        </button>
-      )
-    case "Syncing":
-      return (
-        <Badge variant="outline" className="bg-slate-50 text-slate-600 border-slate-200 gap-1 px-2 py-1 h-auto font-medium">
-          <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-          Syncing
-        </Badge>
-      )
-    default:
-      return null
-  }
-}
-
 export function ItemsContent() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isSheetOpen, setIsSheetOpen] = useState(false)
@@ -133,7 +94,6 @@ export function ItemsContent() {
   const [isAdjustingStock, setIsAdjustingStock] = useState(false)
   const [barcodeDialogOpen, setBarcodeDialogOpen] = useState(false)
   const [activeBarcodeItem, setActiveBarcodeItem] = useState<ProductResponse | null>(null)
-  const [isSyncVisible, setIsSyncVisible] = useState(true)
   
   // Edit mode state
   const [isEditing, setIsEditing] = useState(false)
@@ -156,18 +116,6 @@ export function ItemsContent() {
   useEffect(() => {
     // Initial table hydration from backend API
     void Promise.resolve().then(() => loadProducts(false))
-
-    // Check sync status visibility
-    const checkSyncVisibility = () => {
-      const savedSync = localStorage.getItem("nexacore_auto_sync_enabled")
-      setIsSyncVisible(savedSync === null || savedSync === "true")
-    }
-
-    checkSyncVisibility()
-
-    // Listen for changes from Integrations page
-    window.addEventListener("syncSettingsChanged", checkSyncVisibility)
-    return () => window.removeEventListener("syncSettingsChanged", checkSyncVisibility)
   }, [])
 
   const filteredProducts = useMemo(() => {
@@ -508,20 +456,19 @@ export function ItemsContent() {
                 <TableHead className="text-right">Selling Price</TableHead>
                 <TableHead className="w-[120px] text-center">Barcode</TableHead>
                 <TableHead className="w-[150px] text-center">Stock Level</TableHead>
-                {isSyncVisible && <TableHead className="w-[140px] text-center">Sync Status</TableHead>}
                 <TableHead className="w-[100px] text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isTableLoading ? (
                 <TableRow>
-                  <TableCell colSpan={isSyncVisible ? 9 : 8} className="text-center py-8 text-muted-foreground">
+                  <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                     Loading items...
                   </TableCell>
                 </TableRow>
               ) : filteredProducts.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={isSyncVisible ? 9 : 8} className="text-center py-8 text-muted-foreground">
+                  <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                     No items found
                   </TableCell>
                 </TableRow>
@@ -553,15 +500,6 @@ export function ItemsContent() {
                       {item.stockOnHand} in stock
                     </span>
                   </TableCell>
-                  {isSyncVisible && (
-                    <TableCell className="text-center">
-                      {/* Mocking sync status based on ID for demonstration */}
-                      {getSyncStatusBadge(
-                        item.id % 3 === 0 ? "Synced" : 
-                        item.id % 3 === 1 ? "Sync Failed" : "Syncing"
-                      )}
-                    </TableCell>
-                  )}
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-2">
                       <Button

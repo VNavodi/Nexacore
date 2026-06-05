@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Building, KeyRound, Loader2, Pencil, Percent, Plus, Trash2, Users } from "lucide-react"
+import { Building, KeyRound, Loader2, Mail, Pencil, Percent, Plus, Trash2, Users } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -14,7 +14,7 @@ import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import { AppSettings, SettingsAPI, TaxAppliesTo, TaxRule, TaxRuleRequest } from "@/lib/api/settingsAPI"
+import { AppSettings, EmailStatus, SettingsAPI, TaxAppliesTo, TaxRule, TaxRuleRequest } from "@/lib/api/settingsAPI"
 import { Role, UserAccount, UserAPI } from "@/lib/api/userAPI"
 import { refreshAppState, setAppState, useAppState } from "@/lib/app-state"
 
@@ -57,10 +57,12 @@ export function SettingsContent() {
           <TabsTrigger value="company"><Building className="h-4 w-4" />Company</TabsTrigger>
           <TabsTrigger value="users"><Users className="h-4 w-4" />Users</TabsTrigger>
           <TabsTrigger value="tax"><Percent className="h-4 w-4" />Tax Rules</TabsTrigger>
+          <TabsTrigger value="email"><Mail className="h-4 w-4" />Email Alerts</TabsTrigger>
         </TabsList>
         <TabsContent value="company" className="mt-4"><CompanyPanel settings={settings} /></TabsContent>
         <TabsContent value="users" className="mt-4"><UsersPanel ownUsername={profile.username} /></TabsContent>
         <TabsContent value="tax" className="mt-4"><TaxPanel /></TabsContent>
+        <TabsContent value="email" className="mt-4"><EmailPanel settings={settings} /></TabsContent>
       </Tabs>
     </div>
   )
@@ -139,6 +141,91 @@ function CompanyPanel({ settings }: { settings: AppSettings }) {
             {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Save Settings
           </Button>
+        </form>
+      </CardContent>
+    </Card>
+  )
+}
+
+function EmailPanel({ settings }: { settings: AppSettings }) {
+  const [status, setStatus] = useState<EmailStatus | null>(null)
+  const [enabled, setEnabled] = useState(settings.lowStockAlertsEnabled)
+  const [address, setAddress] = useState(settings.notificationEmail)
+  const [busy, setBusy] = useState<"save" | "test" | null>(null)
+
+  const loadStatus = () => SettingsAPI.getEmailStatus().then(setStatus).catch(showError)
+
+  useEffect(() => {
+    void loadStatus()
+  }, [])
+
+  const save = async () => {
+    const saved = await SettingsAPI.updateSettings({ ...settings, lowStockAlertsEnabled: enabled, notificationEmail: address.trim() })
+    setAppState({ settings: saved })
+  }
+
+  const run = async (kind: "save" | "test", action: () => Promise<void>) => {
+    setBusy(kind)
+    try {
+      await action()
+    } catch (error) {
+      showError(error)
+    }
+    await loadStatus()
+    setBusy(null)
+  }
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault()
+    void run("save", async () => {
+      await save()
+      toast.success("Email alerts saved")
+    })
+  }
+
+  const handleTest = () =>
+    run("test", async () => {
+      // Tests the address on the screen, not an older saved one.
+      await save()
+      await SettingsAPI.sendTestEmail()
+      toast.success(`Test email sent to ${address.trim()}`)
+    })
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Email Alerts</CardTitle>
+        <CardDescription>
+          One email is sent when an item reaches its low stock level. It is sent again only if the item is restocked and runs low once more.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="max-w-xl space-y-6">
+          {status && (
+            <p className={status.configured && !status.lastError ? "text-sm text-muted-foreground" : "text-sm text-destructive"}>
+              {!status.configured
+                ? "Email is not set up. Set the SMTP values in the .env file and restart the server."
+                : status.lastError ?? `Emails are sent from ${status.from}.`}
+            </p>
+          )}
+          <div className="flex items-center gap-2">
+            <Switch id="alerts-enabled" checked={enabled} onCheckedChange={setEnabled} />
+            <Label htmlFor="alerts-enabled">Send low stock emails</Label>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="alert-address">Send To</Label>
+            <Input id="alert-address" type="email" required value={address} onChange={(e) => setAddress(e.target.value)} />
+          </div>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy !== null}>
+              {busy === "save" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Save
+            </Button>
+            <Button type="button" variant="outline" disabled={busy !== null || !status?.configured} onClick={() => void handleTest()}>
+              {busy === "test" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Save and Send Test Email
+            </Button>
+          </div>
         </form>
       </CardContent>
     </Card>
