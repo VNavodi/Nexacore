@@ -1,49 +1,52 @@
 package com.nexacore.inventory.modules.integrations.application;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.util.Base64;
 
+/** Checks that a webhook was sent by someone who knows the shared secret. */
 @Service
-@RequiredArgsConstructor
-@Slf4j
 public class HmacVerificationService {
 
-    @Value("${api.webhook.secret:your-secret-key}")
-    private String webhookSecret;
+    private static final String ALGORITHM = "HmacSHA256";
+    private static final int MIN_SECRET_LENGTH = 32;
 
-    public boolean verifySignature(String payload, String signature) {
-        try {
-            String expectedSignature = generateSignature(payload);
-            boolean isValid = expectedSignature.equals(signature);
-            if (!isValid) {
-                log.warn("Invalid HMAC signature detected. Expected: {}, Got: {}", 
-                    expectedSignature.substring(0, 10) + "...",
-                    signature.substring(0, 10) + "...");
-            }
-            return isValid;
-        } catch (Exception e) {
-            log.error("Error verifying signature", e);
-            return false;
+    private final SecretKeySpec key;
+
+    public HmacVerificationService(@Value("${app.webhook.secret:}") String secret) {
+        String trimmed = secret.trim();
+        if (!trimmed.isEmpty() && trimmed.length() < MIN_SECRET_LENGTH) {
+            throw new IllegalStateException("NEXACORE_WEBHOOK_SECRET must have at least " + MIN_SECRET_LENGTH + " characters");
         }
+        this.key = trimmed.isEmpty() ? null : new SecretKeySpec(trimmed.getBytes(StandardCharsets.UTF_8), ALGORITHM);
     }
 
-    public String generateSignature(String payload) throws Exception {
-        Mac mac = Mac.getInstance("HmacSHA256");
-        SecretKeySpec secretKey = new SecretKeySpec(
-            webhookSecret.getBytes(StandardCharsets.UTF_8),
-            0,
-            webhookSecret.getBytes(StandardCharsets.UTF_8).length,
-            "HmacSHA256"
-        );
-        mac.init(secretKey);
-        byte[] hmacHash = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
-        return Base64.getEncoder().encodeToString(hmacHash);
+    public boolean isEnabled() {
+        return key != null;
+    }
+
+    /** The signature is the Base64 HMAC-SHA256 of the request body, byte for byte as it was sent. */
+    public boolean isValid(byte[] body, String signature) {
+        if (key == null || signature == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+            sign(body).getBytes(StandardCharsets.UTF_8), signature.trim().getBytes(StandardCharsets.UTF_8));
+    }
+
+    String sign(byte[] body) {
+        try {
+            Mac mac = Mac.getInstance(ALGORITHM);
+            mac.init(key);
+            return Base64.getEncoder().encodeToString(mac.doFinal(body));
+        } catch (GeneralSecurityException exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 }
