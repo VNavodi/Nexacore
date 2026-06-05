@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
@@ -18,6 +19,8 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
         ORDER BY LOWER(c.name), c.id
         """)
     List<CustomerResponse> findAllWithSales();
+
+    Optional<Customer> findFirstByEmailIgnoreCaseOrderByIdAsc(String email);
 
     @Query("SELECT COUNT(i) > 0 FROM Invoice i WHERE i.customerId = :id")
     boolean hasInvoices(Long id);

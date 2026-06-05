@@ -64,7 +64,7 @@ public class AuthService {
             .phoneNumber(request.phoneNumber().trim())
             .role(Role.ADMIN)
             .build(), password);
-        settingsService.setCompanyName(request.companyName().trim());
+        settingsService.setCompany(request.companyName().trim(), user.getEmail());
         return new LoginResponse(jwtUtil.generateToken(user.getUsername()));
     }
 
