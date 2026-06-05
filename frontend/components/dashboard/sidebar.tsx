@@ -39,7 +39,9 @@ interface SidebarProps {
 export function Sidebar({ onCollapseChange }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false)
   const pathname = usePathname()
-  const isAdmin = useAppState().profile?.role === "ADMIN"
+  const { profile, integrationStatus } = useAppState()
+  const isAdmin = profile?.role === "ADMIN"
+  const needsAttention = integrationStatus?.needsAttention ?? 0
 
   const handleCollapse = () => {
     const newCollapsed = !collapsed
@@ -100,6 +102,14 @@ export function Sidebar({ onCollapseChange }: SidebarProps) {
                     <Icon className="h-5 w-5 shrink-0" />
                     {!collapsed && <span>{item.name}</span>}
                   </div>
+                  {item.href === "/integrations" && needsAttention > 0 && (
+                    <span
+                      className="rounded-full bg-amber-400 px-1.5 text-xs font-semibold text-black"
+                      title={`${needsAttention} orders need attention`}
+                    >
+                      {needsAttention}
+                    </span>
+                  )}
                 </Link>
               </li>
             )
