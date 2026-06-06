@@ -12,6 +12,14 @@ export interface AppSettings {
   lowStockAlertsEnabled: boolean
 }
 
+export interface EmailStatus {
+  /** False until the SMTP values are set on the server. */
+  configured: boolean
+  from: string | null
+  /** Null when the last email was sent. */
+  lastError: string | null
+}
+
 export type TaxAppliesTo = "SALES" | "PURCHASES" | "BOTH"
 
 export interface TaxRuleRequest {
@@ -30,6 +38,12 @@ export const SettingsAPI = {
 
   updateSettings: (data: AppSettings) =>
     apiRequest<AppSettings>("/settings", { method: "PUT", body: data, errorMessage: "Failed to save settings" }),
+
+  getEmailStatus: () => apiRequest<EmailStatus>("/settings/email", { errorMessage: "Failed to load the email status" }),
+
+  /** Goes to the saved notification address. */
+  sendTestEmail: () =>
+    apiRequest<void>("/settings/email/test", { method: "POST", errorMessage: "Failed to send the test email" }),
 
   getTaxRules: () => apiRequest<TaxRule[]>("/settings/tax-rules", { errorMessage: "Failed to load tax rules" }),
 

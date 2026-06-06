@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react"
 import { AUTH_SESSION_EXPIRED_EVENT } from "@/lib/auth-fetch"
+import { IntegrationAPI, IntegrationStatus } from "@/lib/api/integrationAPI"
 import { AppSettings, SettingsAPI, TaxAppliesTo, TaxRule } from "@/lib/api/settingsAPI"
 import { ProfileAPI, UserProfile } from "@/lib/api/userAPI"
 import { formatMoney } from "@/lib/format"
@@ -11,9 +12,10 @@ interface AppState {
   profile: UserProfile | null
   settings: AppSettings | null
   taxRules: TaxRule[]
+  integrationStatus: IntegrationStatus | null
 }
 
-const emptyState: AppState = { profile: null, settings: null, taxRules: [] }
+const emptyState: AppState = { profile: null, settings: null, taxRules: [], integrationStatus: null }
 let state = emptyState
 const listeners = new Set<() => void>()
 
@@ -33,12 +35,13 @@ if (typeof window !== "undefined") {
 }
 
 export async function refreshAppState() {
-  const [profile, settings, taxRules] = await Promise.all([
+  const [profile, settings, taxRules, integrationStatus] = await Promise.all([
     ProfileAPI.get(),
     SettingsAPI.getSettings(),
     SettingsAPI.getTaxRules(),
+    IntegrationAPI.getStatus(),
   ])
-  setAppState({ profile, settings, taxRules })
+  setAppState({ profile, settings, taxRules, integrationStatus })
 }
 
 export function useAppState() {
