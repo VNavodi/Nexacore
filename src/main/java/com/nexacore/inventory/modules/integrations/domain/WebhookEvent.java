@@ -8,50 +8,59 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 
+/** An order received from the POS or website. */
 @Entity
-@Table(name = "webhook_events", indexes = {
-    @Index(name = "idx_idempotency_key", columnList = "idempotency_key", unique = true),
-    @Index(name = "idx_event_type", columnList = "event_type"),
-    @Index(name = "idx_webhook_events_status", columnList = "status")
-})
+@Table(name = "webhook_events")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
 public class WebhookEvent {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
+    @Column(name = "idempotency_key", nullable = false, unique = true)
     private String idempotencyKey;
 
-    @Column(nullable = false)
-    private String eventType; // e.g., "sales.order.created"
-
+    /** The order exactly as it was signed and sent. */
     @Column(nullable = false, columnDefinition = "TEXT")
     private String payload;
 
-    @Column(nullable = false)
-    private String source; // e.g., "POS", "WEBSITE", "API_CLIENT"
+    @Column(nullable = false, length = 50)
+    private String source;
 
-    @Column(nullable = false)
-    private String status; // PENDING, PROCESSING, SUCCESS, FAILED, CONFLICT
-
-    private String errorMessage;
-
+    @Column(name = "external_order_id")
     private String externalOrderId;
 
-    private Long internalOrderId;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 50)
+    private OrderStatus status;
 
-    @Builder.Default
-    private Integer retryCount = 0;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "conflict_type", length = 30)
+    private ConflictType conflictType;
 
-    @Column(nullable = false)
-    @Builder.Default
-    private LocalDateTime createdAt = LocalDateTime.now();
+    @Column(name = "error_message", columnDefinition = "TEXT")
+    private String errorMessage;
 
+    @Column(name = "invoice_id")
+    private Long invoiceId;
+
+    @Column(name = "retry_count")
+    private Integer retryCount;
+
+    @Column(name = "next_retry_at")
+    private LocalDateTime nextRetryAt;
+
+    @Column(name = "created_at", nullable = false)
+    private LocalDateTime createdAt;
+
+    @Column(name = "processed_at")
     private LocalDateTime processedAt;
 
-    private LocalDateTime lastRetryAt;
+    /** Who retried or dismissed it. */
+    @Column(name = "resolved_by", length = 100)
+    private String resolvedBy;
 }
