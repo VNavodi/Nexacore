@@ -90,8 +90,12 @@ public class SettingsService {
     }
 
     /** Called when the first user registers the company. */
-    public void setCompanyName(String companyName) {
-        getOrCreateSettings().setCompanyName(companyName.substring(0, Math.min(companyName.length(), 150)));
+    public void setCompany(String companyName, String email) {
+        ApplicationSettings settings = getOrCreateSettings();
+        settings.setCompanyName(companyName.substring(0, Math.min(companyName.length(), 150)));
+        if (email.length() <= 150) {
+            settings.setNotificationEmail(email);
+        }
     }
 
     private static String trimToNull(String value) {

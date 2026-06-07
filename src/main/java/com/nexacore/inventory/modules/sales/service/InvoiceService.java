@@ -6,6 +6,7 @@ import com.nexacore.inventory.modules.inventory.model.Product;
 import com.nexacore.inventory.modules.inventory.model.StockMovementType;
 import com.nexacore.inventory.modules.inventory.repository.ProductRepository;
 import com.nexacore.inventory.modules.inventory.service.StockService;
+import com.nexacore.inventory.modules.sales.dto.ChargedAmounts;
 import com.nexacore.inventory.modules.sales.dto.CreateInvoiceRequest;
 import com.nexacore.inventory.modules.sales.model.Invoice;
 import com.nexacore.inventory.modules.sales.model.InvoiceItem;
@@ -46,6 +47,12 @@ public class InvoiceService {
     /** Saves the sale and takes its items out of stock, or does neither. */
     @Transactional
     public Invoice createInvoice(CreateInvoiceRequest request) {
+        return createInvoice(request, null);
+    }
+
+    /** For sales that a POS or website already made. charged is null for all other sales. */
+    @Transactional
+    public Invoice createInvoice(CreateInvoiceRequest request, ChargedAmounts charged) {
         Map<String, Long> productIds = new HashMap<>();
         // Sorted by product id: see StockService.lock().
         TreeMap<Long, Integer> quantities = new TreeMap<>();
@@ -77,12 +84,17 @@ public class InvoiceService {
 
         BigDecimal subtotal = BigDecimal.ZERO;
         BigDecimal net = BigDecimal.ZERO;
-        for (CreateInvoiceRequest.Item requested : request.items()) {
+        for (int i = 0; i < request.items().size(); i++) {
+            CreateInvoiceRequest.Item requested = request.items().get(i);
             Product product = products.get(productIds.get(requested.skuNumber().trim()));
+            BigDecimal chargedPrice = charged == null ? null : charged.unitPrices().get(i);
+            BigDecimal unitPrice = chargedPrice == null
+                ? product.getSellingPrice()
+                : chargedPrice.setScale(2, RoundingMode.HALF_UP);
             BigDecimal discount = requested.discount() == null
                 ? BigDecimal.ZERO
                 : requested.discount().setScale(2, RoundingMode.HALF_UP);
-            BigDecimal gross = product.getSellingPrice().multiply(BigDecimal.valueOf(requested.qty()));
+            BigDecimal gross = unitPrice.multiply(BigDecimal.valueOf(requested.qty()));
             BigDecimal lineTotal = gross.multiply(HUNDRED.subtract(discount))
                 .divide(HUNDRED, 2, RoundingMode.HALF_UP);
 
@@ -91,7 +103,7 @@ public class InvoiceService {
             item.setSkuNumber(product.getSku());
             item.setItemName(product.getName());
             item.setQty(requested.qty());
-            item.setUnitPrice(product.getSellingPrice());
+            item.setUnitPrice(unitPrice);
             item.setCostPrice(product.getCostPrice());
             item.setDiscount(discount);
             item.setLineTotal(lineTotal);
@@ -101,9 +113,14 @@ public class InvoiceService {
             net = net.add(lineTotal);
         }
         invoice.setSubtotal(subtotal);
-        AppliedTax tax = settingsService.getAppliedTax(TaxAppliesTo.SALES);
-        invoice.setTax(AppliedTax.amount(net, tax.rate()));
-        invoice.setTaxLabel(tax.label());
+        if (charged != null && charged.tax() != null) {
+            invoice.setTax(charged.tax().setScale(2, RoundingMode.HALF_UP));
+            invoice.setTaxLabel(charged.tax().signum() == 0 ? null : "Tax");
+        } else {
+            AppliedTax tax = settingsService.getAppliedTax(TaxAppliesTo.SALES);
+            invoice.setTax(AppliedTax.amount(net, tax.rate()));
+            invoice.setTaxLabel(tax.label());
+        }
         invoice.setGrandTotal(net.add(invoice.getTax()));
         return invoiceRepository.save(invoice);
     }

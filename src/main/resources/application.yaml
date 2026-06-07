@@ -29,12 +29,37 @@ spring:
     baseline-on-migrate: true
     validate-on-migrate: false
 
+  mail:
+    # Emails are off while the host is empty.
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:true}
+      mail.smtp.starttls.enable: true
+      # Never send the password without encryption.
+      mail.smtp.starttls.required: ${SMTP_STARTTLS:true}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+
+management:
+  health:
+    mail:
+      # Would log in to the mail server on every health check.
+      enabled: false
+
 server:
   port: ${SERVER_PORT:8080}
 
 app:
   jwt:
     secret: ${NEXACORE_JWT_SECRET:}
+  webhook:
+    secret: ${NEXACORE_WEBHOOK_SECRET:}
+  mail:
+    from: ${SMTP_FROM:${SMTP_USERNAME:}}
   cors:
     allowed-origins: "${NEXACORE_CORS_ORIGINS:http://localhost:*,http://127.0.0.1:*}"
 
