@@ -1,42 +1,58 @@
+# Runs the database, backend and frontend. Copy .env.example to .env first.
 services:
-  nexacore-api:
-    build: .
-    # container_name removed to avoid confusion; use service name 'nexacore-api' for Docker Compose commands
-    ports:
-      - "8080:8080"
-    environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://nexacore-db:5432/inventorydb
-      SPRING_DATASOURCE_USERNAME: nexacore
-      SPRING_DATASOURCE_PASSWORD: nexacore123
-      NEXACORE_JWT_SECRET: ${NEXACORE_JWT_SECRET:-}
-    depends_on:
-      nexacore-db:
-        condition: service_healthy
-    networks:
-      - nexacore-network
-
   nexacore-db:
     image: postgres:16-alpine
-    # container_name removed to avoid confusion; use service name 'nexacore-db' for Docker Compose commands
-    ports:
-      - "5432:5432"
     environment:
       POSTGRES_DB: inventorydb
       POSTGRES_USER: nexacore
-      POSTGRES_PASSWORD: nexacore123
+      # Only used when the database is created. Changing it later does not change the password.
+      POSTGRES_PASSWORD: ${NEXACORE_DB_PASSWORD:?Set NEXACORE_DB_PASSWORD in the .env file}
+    ports:
+      # Only this computer can reach the database.
+      - "127.0.0.1:${NEXACORE_DB_PORT:-5433}:5432"
     volumes:
       - nexacore-db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "nexacore", "-d", "inventorydb"]
-      interval: 10s
+      # -h, because the server that creates the database only listens on the socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "nexacore", "-d", "inventorydb"]
+      interval: 5s
       timeout: 5s
-      retries: 5
-    networks:
-      - nexacore-network
+      retries: 10
+    restart: unless-stopped
+
+  nexacore-api:
+    build: .
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://nexacore-db:5432/inventorydb
+      SPRING_DATASOURCE_USERNAME: nexacore
+      SPRING_DATASOURCE_PASSWORD: ${NEXACORE_DB_PASSWORD:?Set NEXACORE_DB_PASSWORD in the .env file}
+      NEXACORE_JWT_SECRET: ${NEXACORE_JWT_SECRET:?Set NEXACORE_JWT_SECRET in the .env file}
+      NEXACORE_WEBHOOK_SECRET: ${NEXACORE_WEBHOOK_SECRET:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      # Decides which day a sale belongs to.
+      TZ: ${TZ:-Asia/Colombo}
+    ports:
+      - "${NEXACORE_API_PORT:-8080}:8080"
+    depends_on:
+      nexacore-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nexacore-frontend:
+    build:
+      context: frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:${NEXACORE_API_PORT:-8080}/api/v1
+    ports:
+      - "${NEXACORE_WEB_PORT:-3000}:3000"
+    depends_on:
+      nexacore-api:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   nexacore-db-data:
-
-networks:
-  nexacore-network:
-    driver: bridge

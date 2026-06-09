@@ -1,6 +1,6 @@
-
-target
-.idea
-*.iml
-.DS_Store
-.env
+# The backend image only needs these.
+*
+!.mvn
+!mvnw
+!pom.xml
+!src
