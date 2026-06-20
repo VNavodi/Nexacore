@@ -13,13 +13,13 @@ spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/inventorydb}
     username: ${SPRING_DATASOURCE_USERNAME:nexacore}
-    password: ${SPRING_DATASOURCE_PASSWORD:nexacore123}
+    password: ${SPRING_DATASOURCE_PASSWORD:${NEXACORE_DB_PASSWORD:nexacore123}}
     driver-class-name: org.postgresql.Driver
 
   jpa:
     hibernate:
       ddl-auto: validate
-    show-sql: true
+    show-sql: ${SPRING_JPA_SHOW_SQL:false}
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
