@@ -178,10 +178,15 @@ public class ExternalOrderService {
     private Optional<WebhookEvent> findExisting(String source, String orderId, String key) {
         Optional<WebhookEvent> sameOrder =
             eventRepository.findBySourceAndExternalOrderIdAndStatusNot(source, orderId, OrderStatus.LEGACY);
-        if (sameOrder.isEmpty() && eventRepository.findByIdempotencyKey(key).isPresent()) {
+        if (sameOrder.isPresent()) {
+            return sameOrder;
+        }
+        Optional<WebhookEvent> sameKey = eventRepository.findByIdempotencyKey(key);
+        // Can be the same order after all, when it was stored between the two queries.
+        if (sameKey.isPresent() && !(sameKey.get().getSource().equals(source) && orderId.equals(sameKey.get().getExternalOrderId()))) {
             throw new ConflictException("This Idempotency-Key was already used for another order");
         }
-        return sameOrder;
+        return sameKey;
     }
 
     private WebhookEvent find(Long id) {
