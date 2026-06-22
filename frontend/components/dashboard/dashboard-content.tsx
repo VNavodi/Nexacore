@@ -2,15 +2,16 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { AlertTriangle } from "lucide-react"
+import { AlertTriangle, Boxes, CalendarDays, Receipt, ShoppingCart, Truck } from "lucide-react"
 import { SalesChart } from "@/components/dashboard/sales-chart"
+import { CardToolbar, EmptyRow, PageHeader, TableCard } from "@/components/dashboard/page-parts"
 import { StatTile } from "@/components/dashboard/stat-tile"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Dashboard, ReportAPI } from "@/lib/api/reportAPI"
 import { useMoney } from "@/lib/app-state"
-import { formatDate } from "@/lib/format"
+import { formatDate, toISODate } from "@/lib/format"
 
 const plural = (count: number, word: string) => `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`
 
@@ -32,26 +33,27 @@ export function DashboardContent() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold text-foreground">Dashboard</h1>
+      <PageHeader title="Dashboard" description={formatDate(toISODate(new Date()), { weekday: "long", day: "numeric", month: "long", year: "numeric" })} />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <StatTile label="Sales today" value={money(totals.todaySales)} detail={plural(totals.todayInvoices, "invoice")} href="/sales-orders" />
-        <StatTile label="Sales this month" value={money(totals.monthSales)} detail={plural(totals.monthInvoices, "invoice")} href="/reports" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-6 2xl:grid-cols-5">
+        <StatTile className="sm:col-span-3 2xl:col-span-1" icon={ShoppingCart} label="Sales today" value={money(totals.todaySales)} detail={plural(totals.todayInvoices, "invoice")} href="/sales-orders" />
+        <StatTile className="sm:col-span-3 2xl:col-span-1" icon={CalendarDays} label="Sales this month" value={money(totals.monthSales)} detail={plural(totals.monthInvoices, "invoice")} href="/reports" />
         <StatTile
+          className="sm:col-span-2 2xl:col-span-1"
+          icon={Boxes}
           label="Stock on hand"
           value={plural(totals.stockUnits, "unit")}
           detail={`${money(totals.stockValue)} at cost, ${plural(totals.products, "item")}`}
           href="/items"
         />
         <StatTile
+          className="sm:col-span-2 2xl:col-span-1"
+          icon={AlertTriangle}
           label="Low stock"
           value={plural(totals.lowStockProducts, "item")}
           detail={
             totals.lowStockProducts > 0 ? (
-              <span className="inline-flex items-center gap-1">
-                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-                At or below the reorder level
-              </span>
+              <span className="text-amber-800 dark:text-amber-300">At or below the reorder level</span>
             ) : (
               "Nothing to reorder"
             )
@@ -59,6 +61,8 @@ export function DashboardContent() {
           href="/reports?tab=low-stock"
         />
         <StatTile
+          className="sm:col-span-2 2xl:col-span-1"
+          icon={Truck}
           label="Open purchase orders"
           value={totals.openPurchaseOrders.toLocaleString()}
           detail={`${money(totals.openPurchaseValue)} in total`}
@@ -101,7 +105,7 @@ export function DashboardContent() {
                     </div>
                     <div className="mt-1.5 h-2">
                       <div
-                        className="h-full rounded-r"
+                        className="h-full rounded-r-sm"
                         style={{ background: "var(--viz-1)", width: `${(product.quantity / topProducts[0].quantity) * 100}%` }}
                       />
                     </div>
@@ -114,11 +118,10 @@ export function DashboardContent() {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Latest invoices</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <TableCard>
+        <CardToolbar title="Latest invoices">
+          <Link href="/sales-orders" className="text-sm font-medium text-brand hover:underline">See all sales</Link>
+        </CardToolbar>
           <Table>
             <TableHeader>
               <TableRow>
@@ -130,9 +133,7 @@ export function DashboardContent() {
             </TableHeader>
             <TableBody>
               {recentInvoices.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">No invoices yet</TableCell>
-                </TableRow>
+                <EmptyRow columns={4} icon={Receipt} text="No invoices yet" hint="Your first sale will show up here." />
               ) : (
                 recentInvoices.map((invoice) => (
                   <TableRow key={invoice.id}>
@@ -150,8 +151,7 @@ export function DashboardContent() {
               )}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+      </TableCard>
     </div>
   )
 }

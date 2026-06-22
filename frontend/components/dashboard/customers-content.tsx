@@ -1,12 +1,11 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Pencil, Plus, Search, Trash2 } from "lucide-react"
+import { Pencil, Plus, Trash2, Users } from "lucide-react"
 import { toast } from "sonner"
 import { CustomerDialog } from "@/components/dashboard/customer-dialog"
+import { CardToolbar, EmptyRow, PageHeader, SearchInput, TableCard } from "@/components/dashboard/page-parts"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useUrlSearch } from "@/hooks/use-url-search"
 import { Customer, CustomerAPI, CustomerWithSales } from "@/lib/api/customerAPI"
@@ -52,28 +51,17 @@ export function CustomersContent() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold text-foreground">Customers</h1>
+      <PageHeader title="Customers" description="Who you sell to, and what they have bought.">
+        <Button onClick={() => setEditing({ name: "" })}>
+          <Plus className="h-4 w-4" />
+          New Customer
+        </Button>
+      </PageHeader>
 
-      <Card>
-        <CardContent className="flex items-center justify-between gap-4 p-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Search customers..."
-              className="w-[320px] pl-9"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-          <Button onClick={() => setEditing({ name: "" })}>
-            <Plus className="mr-2 h-4 w-4" />
-            New Customer
-          </Button>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="p-4">
+      <TableCard>
+        <CardToolbar>
+          <SearchInput placeholder="Search customers..." value={search} onChange={(event) => setSearch(event.target.value)} />
+        </CardToolbar>
           <Table>
             <TableHeader>
               <TableRow>
@@ -89,11 +77,12 @@ export function CustomersContent() {
             </TableHeader>
             <TableBody>
               {filtered.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
-                    {customers === null ? "Loading customers..." : "No customers found"}
-                  </TableCell>
-                </TableRow>
+                <EmptyRow
+                  columns={8}
+                  icon={customers === null ? undefined : Users}
+                  text={customers === null ? "Loading customers..." : "No customers found"}
+                  hint={customers?.length === 0 ? "Add your first customer to use them on invoices." : undefined}
+                />
               ) : (
                 filtered.map((customer) => (
                   <TableRow key={customer.id}>
@@ -125,8 +114,7 @@ export function CustomersContent() {
               )}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+      </TableCard>
 
       {editing && (
         <CustomerDialog
