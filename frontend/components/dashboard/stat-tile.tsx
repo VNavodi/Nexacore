@@ -1,22 +1,31 @@
 import Link from "next/link"
-import { Card, CardContent } from "@/components/ui/card"
+import type { LucideIcon } from "lucide-react"
+import { Card } from "@/components/ui/card"
+import { cn } from "@/lib/utils"
 
 interface StatTileProps {
   label: string
   value: string
   detail?: React.ReactNode
   href?: string
+  icon?: LucideIcon
+  className?: string
 }
 
-export function StatTile({ label, value, detail, href }: StatTileProps) {
+export function StatTile({ label, value, detail, href, icon: Icon, className }: StatTileProps) {
   const tile = (
-    <Card className={href ? "h-full transition-colors hover:border-foreground/30" : "h-full"}>
-      <CardContent className="p-4">
+    <Card className={cn("h-full gap-0 p-5", href && "transition-colors group-hover:border-brand/50", !href && className)}>
+      <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">{label}</p>
-        <p className="mt-1 text-2xl font-semibold">{value}</p>
-        {detail && <p className="mt-1 text-xs text-muted-foreground">{detail}</p>}
-      </CardContent>
+        {Icon && <Icon className="h-4.5 w-4.5 shrink-0 text-brand" strokeWidth={1.75} />}
+      </div>
+      <p className="mt-2 break-words text-2xl font-semibold tracking-tight">{value}</p>
+      {detail && <p className="mt-1 text-sm text-muted-foreground">{detail}</p>}
     </Card>
   )
-  return href ? <Link href={href}>{tile}</Link> : tile
+  return href ? (
+    <Link href={href} className={cn("group rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}>{tile}</Link>
+  ) : (
+    tile
+  )
 }

@@ -1,12 +1,12 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react"
+import { Building2, Loader2, Pencil, Plus, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import { useUrlSearch } from "@/hooks/use-url-search"
 import { useCanManage } from "@/lib/app-state"
+import { CardToolbar, EmptyRow, PageHeader, SearchInput, TableCard } from "@/components/dashboard/page-parts"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -236,35 +236,19 @@ export function VendorsContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-foreground">Vendors</h1>
-      </div>
+      <PageHeader title="Vendors" description="Who you buy from, and what they supply.">
+        {canManage && (
+          <Button onClick={openCreateDialog}>
+            <Plus className="h-4 w-4" />
+            New Vendor
+          </Button>
+        )}
+      </PageHeader>
 
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search vendors..."
-                className="w-[320px] pl-9"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-              />
-            </div>
-
-            {canManage && (
-              <Button onClick={openCreateDialog}>
-                <Plus className="mr-2 h-4 w-4" />
-                New Vendor
-              </Button>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="p-4">
+      <TableCard>
+        <CardToolbar>
+          <SearchInput placeholder="Search vendors..." value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />
+        </CardToolbar>
           <Table>
             <TableHeader>
               <TableRow>
@@ -278,17 +262,9 @@ export function VendorsContent() {
             </TableHeader>
             <TableBody>
               {isTableLoading ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
-                    Loading vendors...
-                  </TableCell>
-                </TableRow>
+                <EmptyRow columns={6} text="Loading vendors..." />
               ) : filteredVendors.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
-                    No vendors found
-                  </TableCell>
-                </TableRow>
+                <EmptyRow columns={6} icon={Building2} text="No vendors found" />
               ) : (
                 filteredVendors.map((vendor) => (
                   <TableRow key={vendor.id}>
@@ -311,6 +287,7 @@ export function VendorsContent() {
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8"
+                          title="Edit"
                           onClick={() => openEditDialog(vendor)}
                         >
                           <Pencil className="h-4 w-4" />
@@ -319,6 +296,7 @@ export function VendorsContent() {
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 text-destructive hover:text-destructive"
+                          title="Delete"
                           onClick={() => handleDeleteVendor(vendor)}
                         >
                           <Trash2 className="h-4 w-4" />
@@ -330,8 +308,7 @@ export function VendorsContent() {
               )}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+      </TableCard>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[760px]">
@@ -399,7 +376,7 @@ export function VendorsContent() {
               <div className="flex items-center justify-between">
                 <Label>Supplied Products</Label>
                 <Button type="button" variant="outline" size="sm" onClick={addProductLine}>
-                  <Plus className="mr-2 h-4 w-4" />
+                  <Plus className="h-4 w-4" />
                   Add Product
                 </Button>
               </div>
@@ -416,7 +393,7 @@ export function VendorsContent() {
                       value={line.category}
                       onValueChange={(value) => updateProductLine(line.key, "category", value)}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger className="w-full">
                         <SelectValue placeholder="Select category" />
                       </SelectTrigger>
                       <SelectContent>
@@ -431,7 +408,8 @@ export function VendorsContent() {
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="h-10 w-10 text-destructive hover:text-destructive"
+                      className="text-destructive hover:text-destructive"
+                      title="Remove product"
                       onClick={() => removeProductLine(line.key)}
                     >
                       <X className="h-4 w-4" />
@@ -453,7 +431,7 @@ export function VendorsContent() {
               Cancel
             </Button>
             <Button onClick={handleSaveVendor} disabled={isSaving}>
-              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
               {isSaving ? "Saving..." : editingVendorId !== null ? "Update Vendor" : "Save Vendor"}
             </Button>
           </DialogFooter>
