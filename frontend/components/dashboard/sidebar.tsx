@@ -1,110 +1,87 @@
 "use client"
 
-import { useState } from "react"
 import Link from "next/link"
-import Image from "next/image"
 import { usePathname } from "next/navigation"
-import { useAppState } from "@/lib/app-state"
-import { cn } from "@/lib/utils"
 import {
+  BarChart3,
   Building2,
   Home,
+  Link2,
+  type LucideIcon,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
   ShoppingCart,
   Truck,
   Users,
-  BarChart3,
-  ChevronLeft,
-  ChevronRight,
-  Link2,
-  Settings,
 } from "lucide-react"
+import { BrandLogo } from "@/components/brand-logo"
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
+import { useAppState } from "@/lib/app-state"
+import { cn } from "@/lib/utils"
 
-const navItems = [
-  { name: "Home", href: "/dashboard", icon: Home },
-  { name: "Inventory", href: "/items", icon: Package },
-  { name: "Sales", href: "/sales-orders", icon: ShoppingCart },
-  { name: "Purchases", href: "/purchase-orders", icon: Truck },
-  { name: "Customers", href: "/customers", icon: Users },
-  { name: "Vendors", href: "/vendors", icon: Building2 },
-  { name: "Integrations", href: "/integrations", icon: Link2 },
-  { name: "Reports", href: "/reports", icon: BarChart3 },
-  { name: "Settings", href: "/settings", icon: Settings, adminOnly: true },
-]
-
-interface SidebarProps {
-  onCollapseChange?: (collapsed: boolean) => void
+interface NavItem {
+  name: string
+  href: string
+  icon: LucideIcon
+  adminOnly?: boolean
 }
 
-export function Sidebar({ onCollapseChange }: SidebarProps) {
-  const [collapsed, setCollapsed] = useState(false)
+const navGroups: NavItem[][] = [
+  [
+    { name: "Home", href: "/dashboard", icon: Home },
+    { name: "Inventory", href: "/items", icon: Package },
+    { name: "Sales", href: "/sales-orders", icon: ShoppingCart },
+    { name: "Purchases", href: "/purchase-orders", icon: Truck },
+  ],
+  [
+    { name: "Customers", href: "/customers", icon: Users },
+    { name: "Vendors", href: "/vendors", icon: Building2 },
+  ],
+  [
+    { name: "Reports", href: "/reports", icon: BarChart3 },
+    { name: "Integrations", href: "/integrations", icon: Link2 },
+    { name: "Settings", href: "/settings", icon: Settings, adminOnly: true },
+  ],
+]
+
+function Navigation({ collapsed = false, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
   const pathname = usePathname()
   const { profile, integrationStatus } = useAppState()
   const isAdmin = profile?.role === "ADMIN"
   const needsAttention = integrationStatus?.needsAttention ?? 0
 
-  const handleCollapse = () => {
-    const newCollapsed = !collapsed
-    setCollapsed(newCollapsed)
-    onCollapseChange?.(newCollapsed)
-  }
-
   return (
-    <aside
-      className={cn(
-        "fixed left-0 top-0 z-40 flex h-screen flex-col bg-[#2b2f36] transition-all duration-300",
-        collapsed ? "w-16" : "w-60"
-      )}
-    >
- {/* Logo Area */}
-<div className="relative flex h-16 items-center justify-between border-b border-[#373b41] px-4">
-  <Image
-    src="/logo.png"
-    alt="Nexacore Logo"
-    width={collapsed ? 32 : 240}  
-    height={64}
-    className="object-cover"
-    priority
-  />
-  
-  <button
-    onClick={handleCollapse}
-    className="relative z-10 ml-auto flex items-center justify-center rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-[#373b41] hover:text-white"
-    aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-  >
-    {collapsed ? (
-      <ChevronRight className="h-5 w-5" />
-    ) : (
-      <ChevronLeft className="h-5 w-5" />
-    )}
-  </button>
-</div>
-
-      {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto py-4">
-        <ul className="space-y-1">
-          {navItems.filter((item) => !item.adminOnly || isAdmin).map((item) => {
-            const isActive = pathname === item.href
-            const Icon = item.icon
-
+    <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-4">
+      {navGroups.map((group, index) => (
+        <ul key={index} className={cn("space-y-1", index > 0 && "mt-4 border-t border-sidebar-border pt-4")}>
+          {group.filter((item) => !item.adminOnly || isAdmin).map(({ name, href, icon: Icon }) => {
+            const isActive = pathname === href
+            const showCount = href === "/integrations" && needsAttention > 0
             return (
-              <li key={item.name}>
+              <li key={href}>
                 <Link
-                  href={item.href}
+                  href={href}
+                  onClick={onNavigate}
+                  title={collapsed ? name : undefined}
+                  aria-label={collapsed ? name : undefined}
+                  aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "flex items-center justify-between px-4 py-2.5 text-sm font-medium transition-colors",
+                    "relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring",
                     isActive
-                      ? "bg-[#e04f4f] text-white"
-                      : "text-gray-400 hover:bg-[#373b41] hover:text-white"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                   )}
                 >
-                  <div className="flex items-center gap-3">
-                    <Icon className="h-5 w-5 shrink-0" />
-                    {!collapsed && <span>{item.name}</span>}
-                  </div>
-                  {item.href === "/integrations" && needsAttention > 0 && (
+                  <Icon className="h-5 w-5 shrink-0" strokeWidth={1.75} />
+                  {!collapsed && <span>{name}</span>}
+                  {showCount && (
                     <span
-                      className="rounded-full bg-amber-400 px-1.5 text-xs font-semibold text-black"
+                      className={cn(
+                        "rounded-full bg-amber-400 px-1.5 text-xs font-semibold text-black",
+                        collapsed ? "absolute right-0.5 top-0.5" : "ml-auto"
+                      )}
                       title={`${needsAttention} orders need attention`}
                     >
                       {needsAttention}
@@ -115,22 +92,54 @@ export function Sidebar({ onCollapseChange }: SidebarProps) {
             )
           })}
         </ul>
-      </nav>
+      ))}
+    </nav>
+  )
+}
 
-      {/* Collapse Toggle */}
-      {/* <div className="border-t border-[#373b41] p-4">
-          <button
-            onClick={handleCollapse}
-          className="flex w-full items-center justify-center rounded-lg p-2 text-gray-400 transition-colors hover:bg-[#373b41] hover:text-white"
+interface SidebarProps {
+  collapsed: boolean
+  onCollapsedChange: (collapsed: boolean) => void
+}
+
+export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose
+
+  return (
+    <aside
+      className={cn(
+        "fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200 lg:flex",
+        collapsed ? "w-17" : "w-60"
+      )}
+    >
+      <Link href="/dashboard" className="flex h-16 shrink-0 items-center px-4.5" aria-label="Nexacore home">
+        <BrandLogo markOnly={collapsed} />
+      </Link>
+      <Navigation collapsed={collapsed} />
+      <div className="border-t border-sidebar-border p-3">
+        <button
+          type="button"
+          onClick={() => onCollapsedChange(!collapsed)}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          >
-          {collapsed ? (
-            <ChevronRight className="h-5 w-5" />
-          ) : (
-            <ChevronLeft className="h-5 w-5" />
-        )}
+          className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        >
+          <ToggleIcon className="h-5 w-5 shrink-0" strokeWidth={1.75} />
+          {!collapsed && "Collapse"}
         </button>
-      </div> */}
+      </div>
     </aside>
+  )
+}
+
+/** The same menu as a drawer, for phones and tablets. */
+export function MobileSidebar({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="left" className="w-72 gap-0 border-sidebar-border bg-sidebar text-white" aria-describedby={undefined}>
+        <SheetTitle className="sr-only">Menu</SheetTitle>
+        <div className="flex h-16 shrink-0 items-center px-5"><BrandLogo /></div>
+        <Navigation onNavigate={() => onOpenChange(false)} />
+      </SheetContent>
+    </Sheet>
   )
 }
