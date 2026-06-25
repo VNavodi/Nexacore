@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Copy, Loader2, RefreshCw } from "lucide-react"
+import { AlertTriangle, CalendarDays, Clock, Copy, Inbox, Loader2, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
+import { CardToolbar, EmptyRow, PageHeader, TableCard } from "@/components/dashboard/page-parts"
+import { StatTile } from "@/components/dashboard/stat-tile"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -24,13 +26,13 @@ const exampleOrder = `{
   "totalAmount": 300.00
 }`
 
-const statuses: Record<OrderStatus, { label: string; className: string }> = {
-  CONFLICT: { label: "Needs attention", className: "border-amber-200 bg-amber-50 text-amber-800" },
-  FAILED: { label: "Failed", className: "border-red-200 bg-red-50 text-red-700" },
-  PENDING: { label: "Will be retried", className: "border-blue-200 bg-blue-50 text-blue-700" },
-  SUCCESS: { label: "Invoiced", className: "border-green-200 bg-green-50 text-green-700" },
-  DISMISSED: { label: "Dismissed", className: "text-muted-foreground" },
-  LEGACY: { label: "Not invoiced", className: "text-muted-foreground" },
+const statuses: Record<OrderStatus, { label: string; variant: React.ComponentProps<typeof Badge>["variant"] }> = {
+  CONFLICT: { label: "Needs attention", variant: "warning" },
+  FAILED: { label: "Failed", variant: "destructive" },
+  PENDING: { label: "Will be retried", variant: "info" },
+  SUCCESS: { label: "Invoiced", variant: "success" },
+  DISMISSED: { label: "Dismissed", variant: "secondary" },
+  LEGACY: { label: "Not invoiced", variant: "secondary" },
 }
 
 const formatTime = (time: string) =>
@@ -96,50 +98,38 @@ export function IntegrationsContent() {
   }
 
   const numbers = [
-    { label: "Need attention", value: status?.needsAttention },
-    { label: "Waiting for a retry", value: status?.pending },
-    { label: "Received today", value: status?.receivedToday },
-    { label: "Last order", value: status && (status.lastReceivedAt ? formatTime(status.lastReceivedAt) : "None yet") },
+    { label: "Need attention", icon: AlertTriangle, value: status?.needsAttention },
+    { label: "Waiting for a retry", icon: RefreshCw, value: status?.pending },
+    { label: "Received today", icon: CalendarDays, value: status?.receivedToday },
+    { label: "Last order", icon: Clock, value: status && (status.lastReceivedAt ? formatTime(status.lastReceivedAt) : "None yet") },
   ]
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">Integrations</h1>
-          <p className="text-sm text-muted-foreground">Orders from your POS or website become invoices and reduce stock.</p>
-        </div>
+      <PageHeader title="Integrations" description="Orders from your POS or website become invoices and reduce stock.">
         <Button variant="outline" onClick={() => void refresh()} disabled={isRefreshing}>
-          <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+          <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
           Refresh
         </Button>
-      </div>
+      </PageHeader>
 
       {status && !status.enabled && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
           Orders are refused because the server has no webhook secret. Set NEXACORE_WEBHOOK_SECRET in the .env file and restart the server.
         </div>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {numbers.map(({ label, value }) => (
-          <Card key={label}>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">{label}</p>
-              <p className="mt-1 text-xl font-semibold">{value ?? "-"}</p>
-            </CardContent>
-          </Card>
+        {numbers.map(({ label, value, icon }) => (
+          <StatTile key={label} label={label} value={String(value ?? "-")} icon={icon} />
         ))}
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Orders</CardTitle>
-          <CardDescription>
-            Orders that need attention come first. Correct the problem, for example by adding the item or its stock, and then press Retry.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+      <TableCard>
+        <CardToolbar
+          title="Orders"
+          description="Orders that need attention come first. Correct the problem, for example by adding the item or its stock, and then press Retry."
+        />
           <Table>
             <TableHeader>
               <TableRow>
@@ -153,11 +143,7 @@ export function IntegrationsContent() {
             </TableHeader>
             <TableBody>
               {!orders?.length && (
-                <TableRow>
-                  <TableCell colSpan={canManage ? 6 : 5} className="py-8 text-center text-muted-foreground">
-                    {orders ? "No orders received yet" : "Loading orders..."}
-                  </TableCell>
-                </TableRow>
+                <EmptyRow columns={canManage ? 6 : 5} icon={orders ? Inbox : undefined} text={orders ? "No orders received yet" : "Loading orders..."} />
               )}
               {orders?.map((order) => (
                 <TableRow key={order.id}>
@@ -171,7 +157,7 @@ export function IntegrationsContent() {
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{order.totalAmount === null ? "-" : money(order.totalAmount)}</TableCell>
                   <TableCell className="max-w-[320px] whitespace-normal">
-                    <Badge variant="outline" className={statuses[order.status].className}>{statuses[order.status].label}</Badge>
+                    <Badge variant={statuses[order.status].variant}>{statuses[order.status].label}</Badge>
                     {order.invoiceNumber && (
                       <Link className="ml-2 font-medium hover:underline" href={`/sales-orders?q=${encodeURIComponent(order.invoiceNumber)}`}>
                         {order.invoiceNumber}
@@ -204,8 +190,7 @@ export function IntegrationsContent() {
               ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+      </TableCard>
 
       <Card>
         <CardHeader>
@@ -214,7 +199,7 @@ export function IntegrationsContent() {
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
           <div className="flex items-center gap-2">
-            <code className="overflow-x-auto rounded bg-muted px-3 py-2">POST {webhookUrl}</code>
+            <code className="overflow-x-auto rounded-md bg-muted px-3 py-2">POST {webhookUrl}</code>
             <Button variant="ghost" size="icon" title="Copy address" onClick={() => void handleCopy(webhookUrl, "Address")}>
               <Copy className="h-4 w-4" />
             </Button>
@@ -227,7 +212,7 @@ export function IntegrationsContent() {
             <li>Send an order again if there is no answer or an error. The same source and orderId never make a second invoice.</li>
             <li>To try it, run <code>node scripts/send-test-order.mjs SKU 1</code> in the project folder. This makes a real invoice.</li>
           </ul>
-          <pre className="overflow-x-auto rounded bg-muted p-3 text-xs">{exampleOrder}</pre>
+          <pre className="overflow-x-auto rounded-md bg-muted p-4 text-xs">{exampleOrder}</pre>
         </CardContent>
       </Card>
     </div>

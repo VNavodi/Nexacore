@@ -1,12 +1,12 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Search, Download, Plus, Pencil, Trash2, Settings2, Loader2, Barcode, History, RotateCcw } from "lucide-react"
+import { Download, Package, Plus, Pencil, Trash2, Settings2, Loader2, Barcode, History, RotateCcw } from "lucide-react"
 import JsBarcode from "jsbarcode"
 import { toast } from "sonner"
 import { useUrlSearch } from "@/hooks/use-url-search"
 import { useAppState, useCanManage, useMoney } from "@/lib/app-state"
-import { Card, CardContent } from "@/components/ui/card"
+import { CardToolbar, EmptyRow, PageHeader, SearchInput, TableCard } from "@/components/dashboard/page-parts"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -49,10 +49,10 @@ import {
   StockMovement,
 } from "@/lib/api/productAPI"
 
-function getStockLevelStyle(stockOnHand: number, reorderLevel: number) {
-  if (stockOnHand <= 0) return "bg-red-600 text-white"
-  if (stockOnHand <= reorderLevel) return "bg-amber-100 text-amber-800"
-  return "bg-green-100 text-green-700"
+function getStockBadge(stockOnHand: number, reorderLevel: number) {
+  if (stockOnHand <= 0) return "destructive"
+  if (stockOnHand <= reorderLevel) return "warning"
+  return "success"
 }
 
 const movementLabels: Record<StockMovement["type"], string> = {
@@ -387,28 +387,20 @@ export function ItemsContent() {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-foreground">Items & Stock</h1>
-      </div>
+      <PageHeader title="Items & Stock" description="Everything you sell, with prices and stock levels.">
+        {canManage && <><Button variant="outline" onClick={() => setIsSheetOpen(true)}>
+          <Settings2 className="h-4 w-4" />
+          Stock Adjustment
+        </Button>
+        <Button onClick={handleOpenModal}>
+          <Plus className="h-4 w-4" />
+          New Item
+        </Button></>}
+      </PageHeader>
 
-
-
-      {/* Toolbar */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center justify-between gap-4">
-            {/* Left: Search and Filter */}
-            <div className="flex items-center gap-3">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search items..."
-                  className="pl-9 w-[280px]"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
+      <TableCard>
+        <CardToolbar>
+              <SearchInput placeholder="Search items..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
               <Select value={categoryFilter} onValueChange={setCategoryFilter}>
                 <SelectTrigger className="w-[180px]">
                   <SelectValue placeholder="All Categories" />
@@ -422,29 +414,10 @@ export function ItemsContent() {
                   <SelectItem value="health">Health</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-
-            {/* Right: Actions */}
-            <div className="flex items-center gap-3">
-              <Button variant="ghost" onClick={() => setShowInactive(!showInactive)}>
+              <Button variant="ghost" className="ml-auto text-muted-foreground" onClick={() => setShowInactive(!showInactive)}>
                 {showInactive ? "Hide inactive" : "Show inactive"}
               </Button>
-              {canManage && <><Button variant="outline" onClick={() => setIsSheetOpen(true)}>
-                <Settings2 className="mr-2 h-4 w-4" />
-                Stock Adjustment
-              </Button>
-              <Button onClick={handleOpenModal}>
-                <Plus className="mr-2 h-4 w-4" />
-                New Item
-              </Button></>}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Data Table */}
-      <Card>
-        <CardContent className="p-4">
+        </CardToolbar>
           <Table>
             <TableHeader>
               <TableRow>
@@ -461,17 +434,9 @@ export function ItemsContent() {
             </TableHeader>
             <TableBody>
               {isTableLoading ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
-                    Loading items...
-                  </TableCell>
-                </TableRow>
+                <EmptyRow columns={8} text="Loading items..." />
               ) : filteredProducts.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
-                    No items found
-                  </TableCell>
-                </TableRow>
+                <EmptyRow columns={8} icon={Package} text="No items found" />
               ) : (
                 filteredProducts.map((item) => (
                 <TableRow key={item.id}>
@@ -481,14 +446,14 @@ export function ItemsContent() {
                     {item.name}
                     {!item.active && <Badge variant="secondary" className="ml-2">Inactive</Badge>}
                   </TableCell>
-                  <TableCell>{item.category}</TableCell>
+                  <TableCell className="capitalize text-muted-foreground">{item.category}</TableCell>
                   <TableCell className="text-right tabular-nums">{money(item.costPrice)}</TableCell>
                   <TableCell className="text-right tabular-nums">{money(item.sellingPrice)}</TableCell>
                   <TableCell className="text-center">
                     <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="h-8 w-8 p-0"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8"
                       onClick={() => handleShowBarcode(item)}
                       title="View Barcode"
                     >
@@ -496,9 +461,9 @@ export function ItemsContent() {
                     </Button>
                   </TableCell>
                   <TableCell className="text-center">
-                    <span className={`px-3 py-1 rounded-full text-xs font-semibold ${getStockLevelStyle(item.stockOnHand, item.reorderLevel ?? defaultReorderLevel)}`}>
+                    <Badge variant={getStockBadge(item.stockOnHand, item.reorderLevel ?? defaultReorderLevel)} className="tabular-nums">
                       {item.stockOnHand} in stock
-                    </span>
+                    </Badge>
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-2">
@@ -548,8 +513,7 @@ export function ItemsContent() {
               )}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+      </TableCard>
 
       {/* Add/Edit Item Modal */}
       <Dialog open={isModalOpen} onOpenChange={handleCloseModal}>
@@ -577,7 +541,7 @@ export function ItemsContent() {
             <div className="grid gap-2">
               <Label htmlFor="category">Category</Label>
               <Select value={category} onValueChange={setCategory}>
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue placeholder="Select category" />
                 </SelectTrigger>
                 <SelectContent>
@@ -645,7 +609,7 @@ export function ItemsContent() {
               Cancel
             </Button>
             <Button onClick={handleSaveItem} disabled={isLoading || (isGeneratingSku && !isEditing)}>
-              {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
               {isLoading ? "Saving..." : (isEditing ? "Update Item" : "Save Item")}
             </Button>
           </DialogFooter>
@@ -654,7 +618,7 @@ export function ItemsContent() {
 
       {/* Stock Adjustment Panel - Right Side Drawer */}
       <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
-        <SheetContent side="right" className="w-[400px]">
+        <SheetContent side="right" className="w-[400px] overflow-y-auto">
           <SheetHeader>
             <SheetTitle>Quick Stock Adjustment</SheetTitle>
           </SheetHeader>
@@ -712,7 +676,7 @@ export function ItemsContent() {
             <div className="grid gap-2">
               <Label htmlFor="reason">Reason</Label>
               <Select value={adjustReason} onValueChange={setAdjustReason}>
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue placeholder="Select reason" />
                 </SelectTrigger>
                 <SelectContent>
@@ -739,7 +703,7 @@ export function ItemsContent() {
           </div>
           <SheetFooter>
             <Button className="w-full" onClick={handleApplyAdjustment} disabled={isAdjustingStock}>
-              {isAdjustingStock && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isAdjustingStock && <Loader2 className="h-4 w-4 animate-spin" />}
               {isAdjustingStock ? "Applying..." : "Apply Adjustment"}
             </Button>
           </SheetFooter>
@@ -752,7 +716,7 @@ export function ItemsContent() {
           <DialogHeader>
             <DialogTitle>Stock history: {historyItem?.name}</DialogTitle>
           </DialogHeader>
-          <div className="max-h-[60vh] overflow-y-auto">
+          <div className="max-h-[60vh] overflow-y-auto rounded-lg border">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -776,7 +740,7 @@ export function ItemsContent() {
                     <TableRow key={movement.id}>
                       <TableCell>{new Date(movement.createdAt).toLocaleString("en-LK")}</TableCell>
                       <TableCell>{movementLabels[movement.type]}</TableCell>
-                      <TableCell className={`text-right font-medium ${movement.quantity < 0 ? "text-red-600" : "text-green-700"}`}>
+                      <TableCell className={`text-right font-medium ${movement.quantity < 0 ? "text-destructive" : "text-emerald-700 dark:text-emerald-300"}`}>
                         {movement.quantity > 0 ? "+" : ""}{movement.quantity}
                       </TableCell>
                       <TableCell className="text-right">{movement.stockAfter}</TableCell>
@@ -813,7 +777,7 @@ export function ItemsContent() {
               Close
             </Button>
             <Button onClick={downloadBarcode}>
-              <Download className="mr-2 h-4 w-4" />
+              <Download className="h-4 w-4" />
               Download PNG
             </Button>
           </DialogFooter>

@@ -1,10 +1,12 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Download, PackageCheck, Plus, Printer, Search, Trash2 } from "lucide-react"
+import { Boxes, Building2, CalendarClock, ClipboardList, Download, PackageCheck, Pencil, Plus, Printer, Trash2, Wallet } from "lucide-react"
+import { CardToolbar, EmptyRow, PageHeader, SearchInput, TableCard } from "@/components/dashboard/page-parts"
+import { StatTile } from "@/components/dashboard/stat-tile"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import {
   Table,
@@ -45,7 +47,7 @@ import { VendorAPI, VendorResponse } from "@/lib/api/vendorAPI"
 import { useUrlSearch } from "@/hooks/use-url-search"
 import { useCanManage, useMoney, useTax } from "@/lib/app-state"
 import { downloadCsv } from "@/lib/csv"
-import { toISODate } from "@/lib/format"
+import { formatDate, toISODate } from "@/lib/format"
 import { toast } from "sonner"
 
 type FormLine = {
@@ -65,11 +67,11 @@ function getStatusBadge(status: string) {
     case "draft":
       return <Badge variant="secondary">Draft</Badge>
     case "ordered":
-      return <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">Ordered</Badge>
+      return <Badge variant="info">Ordered</Badge>
     case "partial":
-      return <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">Partially Received</Badge>
+      return <Badge variant="warning">Partially Received</Badge>
     case "completed":
-      return <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Completed</Badge>
+      return <Badge variant="success">Completed</Badge>
     default:
       return <Badge variant="outline">{status}</Badge>
   }
@@ -445,23 +447,39 @@ export function PurchasesContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-foreground">Purchases</h1>
+      <PageHeader title="Purchases" description="Orders to your vendors, from draft to delivery.">
+        <Button variant="outline" onClick={handleExport} disabled={filteredOrders.length === 0}>
+          <Download className="h-4 w-4" />
+          Export CSV
+        </Button>
+        {canManage && (
+          <Button onClick={openNewModal}>
+            <Plus className="h-4 w-4" />
+            New Purchase Order
+          </Button>
+        )}
+      </PageHeader>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile
+          icon={Wallet}
+          label="Value on order"
+          value={money(commitmentSummary.openCommitmentValue)}
+          detail={`${commitmentSummary.openOrdersCount} active, ${commitmentSummary.completedOrdersCount} completed`}
+        />
+        <StatTile icon={Boxes} label="Units on order" value={commitmentSummary.openItemsCount.toLocaleString()} detail="Quantity on active orders" />
+        <StatTile icon={CalendarClock} label="Upcoming deliveries" value={String(commitmentSummary.upcomingDeliveries.length)} detail="Due in the next 14 days" />
+        <StatTile
+          icon={Building2}
+          label="Top supplier"
+          value={commitmentSummary.topSupplierName}
+          detail={`${money(commitmentSummary.topSupplierValue)} across ${commitmentSummary.topSupplierOrders} orders`}
+        />
       </div>
 
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search purchase orders..."
-                  className="pl-9 w-64"
-                />
-              </div>
+      <TableCard>
+        <CardToolbar>
+              <SearchInput value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search purchase orders..." />
 
               <Select value={supplierFilter} onValueChange={setSupplierFilter}>
                 <SelectTrigger className="w-48">
@@ -489,30 +507,8 @@ export function PurchasesContent() {
                   <SelectItem value="completed">Completed</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button variant="outline" onClick={handleExport} disabled={filteredOrders.length === 0}>
-                <Download className="h-4 w-4 mr-2" />
-                Export CSV
-              </Button>
-              {canManage && (
-                <Button onClick={openNewModal}>
-                  <Plus className="h-4 w-4 mr-2" />
-                  New Purchase Order
-                </Button>
-              )}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-0">
-          <CardTitle className="text-base">Purchase Orders</CardTitle>
-        </CardHeader>
-        <CardContent className="p-4">
-          {error && <p className="mb-3 text-sm text-destructive">{error}</p>}
+        </CardToolbar>
+          {error && <p className="border-b px-4 py-3 text-sm text-destructive">{error}</p>}
           <Table>
             <TableHeader>
               <TableRow>
@@ -527,39 +523,37 @@ export function PurchasesContent() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {!isLoading && filteredOrders.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center text-muted-foreground">
-                    No purchase orders found
-                  </TableCell>
-                </TableRow>
+              {isLoading && filteredOrders.length === 0 ? (
+                <EmptyRow columns={8} text="Loading purchase orders..." />
+              ) : filteredOrders.length === 0 ? (
+                <EmptyRow columns={8} icon={ClipboardList} text="No purchase orders found" />
               ) : (
                 filteredOrders.map((po) => (
                   <TableRow key={po.id}>
                     <TableCell className="font-medium">
                       <button
                         type="button"
-                        className="text-left font-medium text-primary hover:underline"
+                        className="text-left font-medium text-brand hover:underline"
                         onClick={() => openPurchaseDetails(po)}
                       >
                         {po.poNumber}
                       </button>
                     </TableCell>
                     <TableCell>{po.supplier}</TableCell>
-                    <TableCell>{po.orderDate}</TableCell>
-                    <TableCell>{po.expectedDeliveryDate || "-"}</TableCell>
+                    <TableCell>{po.orderDate && formatDate(po.orderDate)}</TableCell>
+                    <TableCell>{po.expectedDeliveryDate ? formatDate(po.expectedDeliveryDate) : "-"}</TableCell>
                     <TableCell className="text-center">{po.totalItems}</TableCell>
                     <TableCell>{getStatusBadge(po.status)}</TableCell>
-                    <TableCell className="text-right">{money(po.grandTotal)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{money(po.grandTotal)}</TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-2">
                         {canManage && (po.status === "ordered" || po.status === "partial") && (
                           <Button variant="outline" size="sm" onClick={() => openReceiveDialog(po)}>
-                            <PackageCheck className="h-4 w-4 mr-1" />
+                            <PackageCheck className="h-4 w-4" />
                             Receive
                           </Button>
                         )}
-                        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openPurchaseDetails(po)}>
+                        <Button variant="ghost" size="icon" className="h-8 w-8" title="View" onClick={() => openPurchaseDetails(po)}>
                           <Eye className="h-4 w-4" />
                         </Button>
                         <Button asChild variant="ghost" size="icon" className="h-8 w-8">
@@ -567,10 +561,10 @@ export function PurchasesContent() {
                             <Printer className="h-4 w-4" />
                           </a>
                         </Button>
-                        {canManage && <><Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEditModal(po)}>
-                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
+                        {canManage && <><Button variant="ghost" size="icon" className="h-8 w-8" title="Edit" onClick={() => openEditModal(po)}>
+                          <Pencil className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => handleDeletePurchaseOrder(po.id)}>
+                        <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" title="Delete" onClick={() => handleDeletePurchaseOrder(po.id)}>
                           <Trash2 className="h-4 w-4" />
                         </Button></>}
                       </div>
@@ -580,15 +574,14 @@ export function PurchasesContent() {
               )}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+      </TableCard>
 
       <Sheet open={isPurchaseDetailsOpen} onOpenChange={setIsPurchaseDetailsOpen}>
         <SheetContent side="right" className="w-[92vw] sm:max-w-xl overflow-y-auto">
           <SheetHeader>
             <SheetTitle>Purchase Order Details</SheetTitle>
             <SheetDescription>
-              Open the full purchase order commitment and review its items, totals, and notes.
+              Items, totals and notes.
             </SheetDescription>
           </SheetHeader>
 
@@ -711,92 +704,33 @@ export function PurchasesContent() {
         </SheetContent>
       </Sheet>
 
-      <Card>
-        <CardHeader className="pb-0">
-          <CardTitle className="text-base">Purchase Orders (PO) – The Commitment</CardTitle>
-        </CardHeader>
-        <CardContent className="p-4 space-y-4">
-          <p className="text-sm text-muted-foreground">
-            This panel tracks the value and timing of open purchase commitments so you can plan cash flow and deliveries.
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div className="rounded-lg border p-4 space-y-1">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Open Commitment Value</p>
-              <p className="text-2xl font-semibold">{money(commitmentSummary.openCommitmentValue)}</p>
-              <p className="text-xs text-muted-foreground">Across {commitmentSummary.openOrdersCount} active orders</p>
-            </div>
-            <div className="rounded-lg border p-4 space-y-1">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Items on Commitments</p>
-              <p className="text-2xl font-semibold">{commitmentSummary.openItemsCount}</p>
-              <p className="text-xs text-muted-foreground">Line-item quantity still on order</p>
-            </div>
-            <div className="rounded-lg border p-4 space-y-1">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Upcoming Deliveries</p>
-              <p className="text-2xl font-semibold">{commitmentSummary.upcomingDeliveries.length}</p>
-              <p className="text-xs text-muted-foreground">Due in the next 14 days</p>
-            </div>
-            <div className="rounded-lg border p-4 space-y-1">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Supplier</p>
-              <p className="text-lg font-semibold truncate">{commitmentSummary.topSupplierName}</p>
-              <p className="text-xs text-muted-foreground">
-                {money(commitmentSummary.topSupplierValue)} across {commitmentSummary.topSupplierOrders} orders
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-lg border p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="font-medium">Commitment Breakdown</p>
-                <span className="text-xs text-muted-foreground">{commitmentSummary.completedOrdersCount} completed</span>
-              </div>
-              <div className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Active Orders</span>
-                  <span>{commitmentSummary.openOrdersCount}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Completed Orders</span>
-                  <span>{commitmentSummary.completedOrdersCount}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Total Active Value</span>
-                  <span>{money(commitmentSummary.openCommitmentValue)}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-lg border p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="font-medium">Upcoming Deliveries</p>
-                <span className="text-xs text-muted-foreground">Next 14 days</span>
-              </div>
-              {commitmentSummary.upcomingDeliveries.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No scheduled deliveries in the next 14 days.</p>
-              ) : (
-                <div className="space-y-2">
-                  {commitmentSummary.upcomingDeliveries.slice(0, 5).map((po) => (
-                    <div key={po.id} className="flex items-center justify-between rounded-md bg-muted/40 px-3 py-2 text-sm">
-                      <div>
-                        <p className="font-medium">{po.poNumber}</p>
-                        <p className="text-xs text-muted-foreground">{po.supplier}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="font-medium">{money(po.grandTotal)}</p>
-                        <p className="text-xs text-muted-foreground">{po.expectedDeliveryDate}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      {commitmentSummary.upcomingDeliveries.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Upcoming deliveries</CardTitle>
+            <CardDescription>Due in the next 14 days</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y">
+              {commitmentSummary.upcomingDeliveries.slice(0, 5).map((po) => (
+                <li key={po.id} className="flex items-center justify-between gap-4 py-3 text-sm first:pt-0 last:pb-0">
+                  <div>
+                    <p className="font-medium">{po.poNumber}</p>
+                    <p className="text-muted-foreground">{po.supplier}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-medium tabular-nums">{money(po.grandTotal)}</p>
+                    <p className="text-muted-foreground">{po.expectedDeliveryDate && formatDate(po.expectedDeliveryDate)}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
 
       <Dialog open={isNewPOModalOpen} onOpenChange={setIsNewPOModalOpen}>
-        <DialogContent className="w-[96vw] max-w-6xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
           <DialogHeader>
             <DialogTitle>{isEditing ? "Edit Purchase Order" : "New Purchase Order"}</DialogTitle>
           </DialogHeader>
@@ -851,16 +785,16 @@ export function PurchasesContent() {
               <div className="flex items-center justify-between">
                 <Label>Items</Label>
                 <Button variant="outline" onClick={addOrderLine}>
-                  <Plus className="h-4 w-4 mr-2" />
+                  <Plus className="h-4 w-4" />
                   Add Line
                 </Button>
               </div>
 
-              <div className="border rounded-lg p-3 space-y-3">
+              <div className="space-y-3">
                 {orderLines.map((line) => (
-                  <div key={line.id} className="rounded-md border p-3 space-y-3">
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3 items-end">
-                      <div className="space-y-1 xl:col-span-2">
+                  <div key={line.id} className="space-y-3 rounded-lg border bg-muted/30 p-4">
+                    <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-5">
+                      <div className="space-y-1 md:col-span-2">
                         <Label>Item</Label>
                         <Select
                           value={line.productId}
@@ -931,7 +865,7 @@ export function PurchasesContent() {
                 ))}
               </div>
 
-              <div className="border rounded-lg p-4 space-y-1 text-sm">
+              <div className="ml-auto max-w-sm space-y-2 py-2 text-sm">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Subtotal</span>
                   <span>{money(subtotal)}</span>

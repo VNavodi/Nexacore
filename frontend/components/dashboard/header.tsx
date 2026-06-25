@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Bell, LogOut, Settings, User } from "lucide-react"
+import { useTheme } from "next-themes"
+import { Bell, LogOut, Menu, Moon, Settings, Sun, User } from "lucide-react"
 import { HeaderSearch } from "@/components/dashboard/header-search"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -22,30 +23,36 @@ import { getInitials } from "@/lib/format"
 
 const MAX_LOW_STOCK_SHOWN = 8
 
-export function Header() {
+const iconButton = "h-9 w-9 text-muted-foreground hover:text-foreground"
+
+export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
   const router = useRouter()
   const { profile, settings } = useAppState()
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-gray-200 bg-white px-4">
-      <p className="w-48 truncate text-sm font-medium text-gray-700">{settings?.companyName}</p>
+    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b bg-card px-4 sm:px-6 lg:px-8">
+      <Button variant="ghost" size="icon" className={`${iconButton} -ml-2 lg:hidden`} aria-label="Open menu" onClick={onOpenMenu}>
+        <Menu className="h-5 w-5" />
+      </Button>
 
-      <div className="max-w-lg flex-1">
+      <div className="min-w-0 max-w-lg flex-1">
         <HeaderSearch />
       </div>
 
-      <div className="flex w-48 items-center justify-end gap-3">
+      <div className="ml-auto flex items-center gap-1">
+        <p className="mr-3 hidden max-w-56 truncate text-sm font-medium md:block">{settings?.companyName}</p>
+        <ThemeToggle />
         <LowStockBell />
         {profile?.role === "ADMIN" && (
-          <Button asChild variant="ghost" size="icon" className="h-8 w-8 text-gray-500 hover:text-gray-700">
+          <Button asChild variant="ghost" size="icon" className={`${iconButton} hidden sm:inline-flex`}>
             <Link href="/settings" aria-label="Settings"><Settings className="h-5 w-5" /></Link>
           </Button>
         )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full p-0" aria-label="My account">
-              <Avatar className="h-8 w-8">
-                <AvatarFallback className="bg-teal-600 text-xs text-white">{getInitials(profile?.fullName ?? "")}</AvatarFallback>
+            <Button variant="ghost" size="icon" className="ml-2 h-9 w-9 rounded-full p-0" aria-label="My account">
+              <Avatar className="h-9 w-9">
+                <AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">{getInitials(profile?.fullName ?? "")}</AvatarFallback>
               </Avatar>
             </Button>
           </DropdownMenuTrigger>
@@ -53,23 +60,42 @@ export function Header() {
             <DropdownMenuLabel>{profile?.fullName ?? "My Account"}</DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem className="cursor-pointer" onClick={() => router.push("/profile")}>
-              <User className="mr-2 h-4 w-4" />
+              <User className="h-4 w-4" />
               Profile
             </DropdownMenuItem>
             <DropdownMenuItem
-              className="cursor-pointer text-red-600"
+              variant="destructive"
+              className="cursor-pointer"
               onClick={() => {
                 clearAuthSession()
                 router.push("/login")
               }}
             >
-              <LogOut className="mr-2 h-4 w-4" />
+              <LogOut className="h-4 w-4" />
               Log out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
     </header>
+  )
+}
+
+function ThemeToggle() {
+  const { resolvedTheme, setTheme } = useTheme()
+
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={iconButton}
+      aria-label="Switch between light and dark"
+      title="Switch between light and dark"
+      onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+    >
+      <Moon className="h-5 w-5 dark:hidden" />
+      <Sun className="hidden h-5 w-5 dark:block" />
+    </Button>
   )
 }
 
@@ -89,12 +115,12 @@ function LowStockBell() {
         <Button
           variant="ghost"
           size="icon"
-          className="relative h-8 w-8 text-gray-500 hover:text-gray-700"
+          className={`relative ${iconButton}`}
           aria-label={`Low stock: ${items.length} items`}
         >
           <Bell className="h-5 w-5" />
           {items.length > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">
+            <span className="absolute right-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
               {items.length > 99 ? "99+" : items.length}
             </span>
           )}
