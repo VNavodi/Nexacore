@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "next/navigation"
-import { AlertTriangle, Download } from "lucide-react"
+import { AlertTriangle, Banknote, Boxes, Coins, Download, Percent, ShoppingCart, TrendingUp } from "lucide-react"
 import { toast } from "sonner"
+import { CardToolbar, EmptyRow, PageHeader, TableCard } from "@/components/dashboard/page-parts"
 import { SalesChart } from "@/components/dashboard/sales-chart"
 import { StatTile } from "@/components/dashboard/stat-tile"
 import { Badge } from "@/components/ui/badge"
@@ -67,13 +68,6 @@ function chartData(report: SalesReport, from: string, to: string) {
   }))
 }
 
-function EmptyRow({ columns, text }: { columns: number; text: string }) {
-  return (
-    <TableRow>
-      <TableCell colSpan={columns} className="py-8 text-center text-muted-foreground">{text}</TableCell>
-    </TableRow>
-  )
-}
 
 function SalesTab() {
   const [range, setRange] = useState(() => ({ from: daysAgo(29), to: toISODate(new Date()) }))
@@ -113,8 +107,8 @@ function SalesTab() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardContent className="flex flex-wrap items-end gap-3 p-4">
+      <Card className="py-4">
+        <CardContent className="flex flex-wrap items-end gap-3 px-4">
           <div className="space-y-1">
             <Label htmlFor="report-from">From</Label>
             <Input id="report-from" type="date" className="w-40" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
@@ -139,10 +133,11 @@ function SalesTab() {
       ) : (
         <div className={`space-y-6 ${isStale ? "opacity-50" : ""}`} aria-busy={isStale}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile label="Sales before tax" value={money(report.totals.sales)} detail={`${report.totals.invoices} invoices, after discounts`} />
-            <StatTile label="Tax charged" value={money(report.totals.tax)} detail={`${money(report.totals.grandTotal)} including tax`} />
-            <StatTile label="Cost of items sold" value={money(report.totals.cost)} />
+            <StatTile icon={ShoppingCart} label="Sales before tax" value={money(report.totals.sales)} detail={`${report.totals.invoices} invoices, after discounts`} />
+            <StatTile icon={Percent} label="Tax charged" value={money(report.totals.tax)} detail={`${money(report.totals.grandTotal)} including tax`} />
+            <StatTile icon={Coins} label="Cost of items sold" value={money(report.totals.cost)} />
             <StatTile
+              icon={TrendingUp}
               label="Profit"
               value={money(report.totals.profit)}
               detail={costKnownSales > 0 ? `${((report.totals.profit / costKnownSales) * 100).toFixed(1)}% of sales` : undefined}
@@ -159,14 +154,12 @@ function SalesTab() {
             <CardContent><SalesChart data={chart} series={["Sales before tax", "Profit"]} /></CardContent>
           </Card>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-base">By item</CardTitle>
+          <TableCard>
+            <CardToolbar title="By item">
               <Button variant="outline" size="sm" onClick={exportProducts} disabled={isStale || report.products.length === 0}>
-                <Download className="mr-2 h-4 w-4" />Export CSV
+                <Download className="h-4 w-4" />Export CSV
               </Button>
-            </CardHeader>
-            <CardContent>
+            </CardToolbar>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -192,17 +185,14 @@ function SalesTab() {
                   ))}
                 </TableBody>
               </Table>
-            </CardContent>
-          </Card>
+          </TableCard>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-base">By day</CardTitle>
+          <TableCard>
+            <CardToolbar title="By day">
               <Button variant="outline" size="sm" onClick={exportDays} disabled={isStale || report.days.length === 0}>
-                <Download className="mr-2 h-4 w-4" />Export CSV
+                <Download className="h-4 w-4" />Export CSV
               </Button>
-            </CardHeader>
-            <CardContent>
+            </CardToolbar>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -228,8 +218,7 @@ function SalesTab() {
                   ))}
                 </TableBody>
               </Table>
-            </CardContent>
-          </Card>
+          </TableCard>
         </div>
       )}
     </div>
@@ -254,19 +243,17 @@ function StockTab({ rows, lowOnly }: { rows: StockReportRow[] | null; lowOnly: b
     <div className="space-y-6">
       {!lowOnly && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <StatTile label="Units in stock" value={sum((row) => row.stockOnHand).toLocaleString()} detail={`${shown.length} items`} />
-          <StatTile label="Value at cost" value={money(costValue)} />
-          <StatTile label="Value at selling price" value={money(salesValue)} detail={`${money(salesValue - costValue)} more than cost`} />
+          <StatTile icon={Boxes} label="Units in stock" value={sum((row) => row.stockOnHand).toLocaleString()} detail={`${shown.length} items`} />
+          <StatTile icon={Coins} label="Value at cost" value={money(costValue)} />
+          <StatTile icon={Banknote} label="Value at selling price" value={money(salesValue)} detail={`${money(salesValue - costValue)} more than cost`} />
         </div>
       )}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-base">{lowOnly ? "Items at or below their reorder level" : "Stock by item"}</CardTitle>
+      <TableCard>
+        <CardToolbar title={lowOnly ? "Items at or below their reorder level" : "Stock by item"}>
           <Button variant="outline" size="sm" onClick={exportRows} disabled={shown.length === 0}>
-            <Download className="mr-2 h-4 w-4" />Export CSV
+            <Download className="h-4 w-4" />Export CSV
           </Button>
-        </CardHeader>
-        <CardContent>
+        </CardToolbar>
           <Table>
             <TableHeader>
               <TableRow>
@@ -288,10 +275,10 @@ function StockTab({ rows, lowOnly }: { rows: StockReportRow[] | null; lowOnly: b
                   <TableCell className="font-medium">
                     {row.name}
                     {row.lowStock && !lowOnly && (
-                      <Badge variant="outline" className="ml-2 gap-1"><AlertTriangle className="h-3 w-3 text-amber-600" />Low</Badge>
+                      <Badge variant="warning" className="ml-2"><AlertTriangle />Low</Badge>
                     )}
                   </TableCell>
-                  <TableCell>{row.category ?? "-"}</TableCell>
+                  <TableCell className="capitalize text-muted-foreground">{row.category ?? "-"}</TableCell>
                   <TableCell className="text-right tabular-nums">{row.stockOnHand.toLocaleString()}</TableCell>
                   <TableCell className="text-right tabular-nums">{row.reorderLevel.toLocaleString()}</TableCell>
                   <TableCell className="text-right tabular-nums">{money(row.costPrice)}</TableCell>
@@ -301,8 +288,7 @@ function StockTab({ rows, lowOnly }: { rows: StockReportRow[] | null; lowOnly: b
               ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+      </TableCard>
     </div>
   )
 }
@@ -317,7 +303,7 @@ export function ReportsContent() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold text-foreground">Reports</h1>
+      <PageHeader title="Reports" description="Sales, profit and the value of your stock." />
       <Tabs defaultValue={firstTab}>
         <TabsList>
           <TabsTrigger value="sales">Sales &amp; Profit</TabsTrigger>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { Building, KeyRound, Loader2, Mail, Pencil, Percent, Plus, Trash2, Users } from "lucide-react"
 import { toast } from "sonner"
+import { CardToolbar, EmptyRow, PageHeader, TableCard } from "@/components/dashboard/page-parts"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -51,7 +52,7 @@ export function SettingsContent() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold text-foreground">Settings</h1>
+      <PageHeader title="Settings" description="Your company, users, taxes and email alerts." />
       <Tabs defaultValue="company">
         <TabsList>
           <TabsTrigger value="company"><Building className="h-4 w-4" />Company</TabsTrigger>
@@ -138,7 +139,7 @@ function CompanyPanel({ settings }: { settings: AppSettings }) {
             </div>
           </div>
           <Button type="submit" disabled={isSaving}>
-            {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
             Save Settings
           </Button>
         </form>
@@ -218,11 +219,11 @@ function EmailPanel({ settings }: { settings: AppSettings }) {
           </div>
           <div className="flex gap-2">
             <Button type="submit" disabled={busy !== null}>
-              {busy === "save" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {busy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}
               Save
             </Button>
             <Button type="button" variant="outline" disabled={busy !== null || !status?.configured} onClick={() => void handleTest()}>
-              {busy === "test" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {busy === "test" && <Loader2 className="h-4 w-4 animate-spin" />}
               Save and Send Test Email
             </Button>
           </div>
@@ -256,15 +257,10 @@ function UsersPanel({ ownUsername }: { ownUsername: string }) {
   }, [])
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <div className="space-y-1.5">
-          <CardTitle>Users</CardTitle>
-          <CardDescription>Give each person their own account.</CardDescription>
-        </div>
-        <Button onClick={() => setIsAdding(true)}><Plus className="mr-2 h-4 w-4" />New User</Button>
-      </CardHeader>
-      <CardContent>
+    <TableCard>
+      <CardToolbar title="Users" description="Give each person their own account.">
+        <Button onClick={() => setIsAdding(true)}><Plus className="h-4 w-4" />New User</Button>
+      </CardToolbar>
         <Table>
           <TableHeader>
             <TableRow>
@@ -278,7 +274,7 @@ function UsersPanel({ ownUsername }: { ownUsername: string }) {
           </TableHeader>
           <TableBody>
             {users === null && (
-              <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">Loading users...</TableCell></TableRow>
+              <EmptyRow columns={6} text="Loading users..." />
             )}
             {users?.map((user) => (
               <TableRow key={user.id}>
@@ -288,7 +284,7 @@ function UsersPanel({ ownUsername }: { ownUsername: string }) {
                 <TableCell>{user.username}</TableCell>
                 <TableCell>{user.email}</TableCell>
                 <TableCell>{roleNames[user.role]}</TableCell>
-                <TableCell><Badge variant={user.active ? "outline" : "secondary"}>{user.active ? "Active" : "Deactivated"}</Badge></TableCell>
+                <TableCell><Badge variant={user.active ? "success" : "secondary"}>{user.active ? "Active" : "Deactivated"}</Badge></TableCell>
                 <TableCell className="text-right">
                   <Button variant="ghost" size="icon" className="h-8 w-8" title="Change role or access" onClick={() => setEditing(user)}>
                     <Pencil className="h-4 w-4" />
@@ -301,7 +297,6 @@ function UsersPanel({ ownUsername }: { ownUsername: string }) {
             ))}
           </TableBody>
         </Table>
-      </CardContent>
 
       {isAdding && <NewUserDialog onClose={() => setIsAdding(false)} onSaved={load} />}
       {editing && (
@@ -316,7 +311,7 @@ function UsersPanel({ ownUsername }: { ownUsername: string }) {
         />
       )}
       {resetting && <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} />}
-    </Card>
+    </TableCard>
   )
 }
 
@@ -357,7 +352,7 @@ function FormDialog({ title, description, submitLabel, onSubmit, onClose, childr
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={isSaving}>
-              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
               {submitLabel}
             </Button>
           </DialogFooter>
@@ -477,17 +472,13 @@ function TaxPanel() {
   }
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <div className="space-y-1.5">
-          <CardTitle>Tax Rules</CardTitle>
-          <CardDescription>
-            Active rules are added together and charged on new invoices and purchase orders. Saved invoices and placed orders keep their tax.
-          </CardDescription>
-        </div>
-        <Button onClick={() => setEditing("new")}><Plus className="mr-2 h-4 w-4" />New Tax Rule</Button>
-      </CardHeader>
-      <CardContent>
+    <TableCard>
+      <CardToolbar
+        title="Tax Rules"
+        description="Active rules are added together and charged on new invoices and purchase orders. Saved invoices and placed orders keep their tax."
+      >
+        <Button onClick={() => setEditing("new")}><Plus className="h-4 w-4" />New Tax Rule</Button>
+      </CardToolbar>
         <Table>
           <TableHeader>
             <TableRow>
@@ -500,7 +491,7 @@ function TaxPanel() {
           </TableHeader>
           <TableBody>
             {taxRules.length === 0 && (
-              <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">No tax rules, so no tax is charged</TableCell></TableRow>
+              <EmptyRow columns={5} icon={Percent} text="No tax rules, so no tax is charged" />
             )}
             {taxRules.map(({ id, ...rule }) => (
               <TableRow key={id}>
@@ -532,9 +523,8 @@ function TaxPanel() {
             ))}
           </TableBody>
         </Table>
-      </CardContent>
       {editing && <TaxRuleDialog rule={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={reload} />}
-    </Card>
+    </TableCard>
   )
 }
 

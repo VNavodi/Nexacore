@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
+import { PageHeader } from "@/components/dashboard/page-parts"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -19,10 +20,10 @@ export function ProfileContent() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <h1 className="text-xl font-semibold text-foreground">Profile</h1>
+      <PageHeader title="Profile" />
       <Card>
-        <CardContent className="flex items-center gap-4 p-6">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-teal-600 text-xl font-semibold text-white">
+        <CardContent className="flex items-center gap-4">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary text-xl font-semibold text-primary-foreground">
             {getInitials(profile.fullName ?? "")}
           </div>
           <div>
@@ -82,7 +83,7 @@ function DetailsForm({ profile }: { profile: UserProfile }) {
             </div>
           </div>
           <Button type="submit" disabled={isSaving}>
-            {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
             Save Changes
           </Button>
         </form>
@@ -140,7 +141,7 @@ function PasswordForm() {
             </div>
           </div>
           <Button type="submit" disabled={isSaving}>
-            {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
             Change Password
           </Button>
         </form>
