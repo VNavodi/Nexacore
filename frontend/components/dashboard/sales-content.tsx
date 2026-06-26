@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Plus, Printer, Trash2, Eye, TrendingDown } from "lucide-react"
+import { Eye, Plus, Printer, Receipt, Trash2 } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { FieldGroup, Field, FieldLabel } from "@/components/ui/field"
+import { CardToolbar, EmptyRow, PageHeader, SearchInput, TableCard } from "@/components/dashboard/page-parts"
 import { toast } from "sonner"
 import { ChosenCustomer, CustomerPicker } from "@/components/dashboard/customer-picker"
 import { useUrlSearch } from "@/hooks/use-url-search"
@@ -209,13 +210,15 @@ export function SalesContent() {
 
   return (
     <div className="space-y-6">
+      <PageHeader title="Sales" description="Make an invoice, or look up an earlier one." />
+
       {/* New Invoice */}
       <Card>
         <CardHeader>
-          <CardTitle>New Invoice</CardTitle>
+          <CardTitle>New invoice</CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <FieldGroup>
               <Field>
                 <FieldLabel>Customer</FieldLabel>
@@ -241,20 +244,21 @@ export function SalesContent() {
             </FieldGroup>
           </div>
 
-          <div className="rounded-md border">
-            <Table>
+          <div className="overflow-hidden rounded-lg border">
+            <Table className="min-w-3xl [&_td]:align-top [&_td]:px-2 [&_td:first-child]:pl-4 [&_th]:px-2 [&_th:first-child]:pl-4">
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-[150px]">SKU</TableHead>
-                  <TableHead className="w-[200px]">Item</TableHead>
+                  <TableHead className="min-w-[200px]">Item</TableHead>
                   <TableHead className="w-[80px]">Qty</TableHead>
                   <TableHead className="w-[120px]">Unit Price</TableHead>
-                  <TableHead className="w-[100px]">Discount %</TableHead>
+                  <TableHead className="w-[130px]">Discount %</TableHead>
                   <TableHead className="w-[120px] text-right">Line Total</TableHead>
                   <TableHead className="w-[50px]"></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
+                {invoiceItems.length === 0 && <EmptyRow columns={7} text="Add an item to start the invoice." />}
                 {invoiceItems.map((item) => (
                   <TableRow key={item.id}>
                     <TableCell>
@@ -268,7 +272,7 @@ export function SalesContent() {
                     <TableCell>
                       <Input value={item.itemName} readOnly tabIndex={-1} className="bg-muted" placeholder="Filled in from SKU" />
                       {item.stockOnHand !== null && (
-                        <p className={`mt-1 text-xs ${item.qty > item.stockOnHand ? "text-red-600" : "text-muted-foreground"}`}>
+                        <p className={`mt-1 text-xs ${item.qty > item.stockOnHand ? "text-destructive" : "text-muted-foreground"}`}>
                           {item.stockOnHand} in stock
                         </p>
                       )}
@@ -282,9 +286,9 @@ export function SalesContent() {
                     <TableCell>
                       <Input type="number" placeholder="Discount %" value={item.discount === 0 ? "" : item.discount} onChange={(e) => updateInvoiceItem(item.id, "discount", parseNum(e.target.value))} min={0} max={100} />
                     </TableCell>
-                    <TableCell className="text-right font-medium">{money(item.lineTotal)}</TableCell>
+                    <TableCell className="pt-5 text-right font-medium tabular-nums">{money(item.lineTotal)}</TableCell>
                     <TableCell>
-                      <Button variant="ghost" size="icon" onClick={() => removeInvoiceItem(item.id)} className="h-8 w-8 text-muted-foreground hover:text-destructive">
+                      <Button variant="ghost" size="icon" title="Remove item" onClick={() => removeInvoiceItem(item.id)} className="h-8 w-8 text-muted-foreground hover:text-destructive">
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </TableCell>
@@ -294,19 +298,19 @@ export function SalesContent() {
             </Table>
           </div>
 
-          <Button variant="outline" size="sm" onClick={addInvoiceItem}>
-            <Plus className="mr-2 h-4 w-4" />
-            Add Item
-          </Button>
+          <div className="flex flex-wrap items-start justify-between gap-6">
+            <Button variant="outline" onClick={addInvoiceItem}>
+              <Plus className="h-4 w-4" />
+              Add Item
+            </Button>
 
-          <div className="flex justify-end">
-            <div className="w-80 space-y-3">
+            <div className="w-full space-y-3 tabular-nums sm:w-80">
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Subtotal (Before Discount)</span>
+                <span className="text-muted-foreground">Subtotal before discount</span>
                 <span>{money(subtotalBeforeDiscount)}</span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Discount Amount</span>
+                <span className="text-muted-foreground">Discount</span>
                 <span>{money(-discountAmount)}</span>
               </div>
               {taxRule.rate > 0 && (
@@ -316,9 +320,9 @@ export function SalesContent() {
                 </div>
               )}
               <div className="border-t pt-3">
-                <div className="flex justify-between">
-                  <span className="text-xl font-bold">Grand Total</span>
-                  <span className="text-xl font-bold">{money(grandTotal)}</span>
+                <div className="flex items-baseline justify-between gap-4">
+                  <span className="font-semibold">Grand Total</span>
+                  <span className="text-2xl font-semibold tracking-tight">{money(grandTotal)}</span>
                 </div>
               </div>
             </div>
@@ -334,16 +338,12 @@ export function SalesContent() {
 
 
       {/* Customer Invoice List */}
-      <Card>
-        <CardContent className="p-4 flex items-center justify-end gap-3">
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search invoice # or customer..."
-            className="mr-auto w-72"
-          />
+      <TableCard>
+        <CardToolbar title="Invoices" description="Ranked by grand total">
+          <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search invoice # or customer..." />
           <Input
             type="date"
+            aria-label="From date"
             value={filterStartDate}
             onChange={(e) => setFilterStartDate(e.target.value)}
             className="w-40"
@@ -351,24 +351,15 @@ export function SalesContent() {
           <span className="text-muted-foreground text-sm font-medium">to</span>
           <Input
             type="date"
+            aria-label="To date"
             value={filterEndDate}
             onChange={(e) => setFilterEndDate(e.target.value)}
             className="w-40"
           />
-          <Button onClick={handleApplyFilters} className="bg-zinc-900 hover:bg-zinc-800 text-white">
+          <Button variant="secondary" onClick={handleApplyFilters}>
             Apply Filters
           </Button>
-        </CardContent>
-
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <TrendingDown className="h-5 w-5" />
-            Customer Invoice List
-            <Badge variant="secondary" className="ml-auto">Ranked by Grand Total</Badge>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="rounded-md border">
+        </CardToolbar>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -382,28 +373,13 @@ export function SalesContent() {
               </TableHeader>
               <TableBody>
                 {isLoadingInvoices ? (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                      Loading invoices...
-                    </TableCell>
-                  </TableRow>
+                  <EmptyRow columns={6} text="Loading invoices..." />
                 ) : filteredInvoices.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                      No invoices found matching criteria.
-                    </TableCell>
-                  </TableRow>
+                  <EmptyRow columns={6} icon={Receipt} text="No invoices found" />
                 ) : (
                   filteredInvoices.map((invoice, index) => (
                     <TableRow key={invoice.id}>
-                      <TableCell className="text-center">
-                        <Badge
-                          variant={index === 0 ? "default" : index === 1 ? "secondary" : "outline"}
-                          className="w-8 h-8 rounded-full flex items-center justify-center p-0 text-xs font-bold mx-auto"
-                        >
-                          #{index + 1}
-                        </Badge>
-                      </TableCell>
+                      <TableCell className="text-center tabular-nums text-muted-foreground">{index + 1}</TableCell>
                       <TableCell className="font-mono text-sm font-medium">
                         {invoice.invoiceNumber}
                         {invoice.status === "CANCELLED" && <Badge variant="destructive" className="ml-2">Cancelled</Badge>}
@@ -412,12 +388,12 @@ export function SalesContent() {
                       <TableCell className="text-muted-foreground">
                         {formatDate(invoice.invoiceDate)}
                       </TableCell>
-                      <TableCell className="text-right font-bold">
+                      <TableCell className="text-right font-semibold tabular-nums">
                         {money(invoice.grandTotal)}
                       </TableCell>
                       <TableCell className="text-right">
                         <Button variant="outline" size="sm" onClick={() => setViewingInvoice(invoice)}>
-                          <Eye className="mr-1.5 h-3.5 w-3.5" />
+                          <Eye className="h-3.5 w-3.5" />
                           View Order
                         </Button>
                         {canManage && invoice.status === "CONFIRMED" && (
@@ -436,16 +412,14 @@ export function SalesContent() {
                 )}
               </TableBody>
             </Table>
-          </div>
-        </CardContent>
-      </Card>
+      </TableCard>
 
       {/* View Order Dialog */}
       {viewingInvoice && (
         <Dialog open={!!viewingInvoice} onOpenChange={() => setViewingInvoice(null)}>
-          <DialogContent className="sm:max-w-[600px]">
+          <DialogContent className="sm:max-w-3xl">
             <DialogHeader>
-              <DialogTitle>Invoice — {viewingInvoice.invoiceNumber}</DialogTitle>
+              <DialogTitle>Invoice {viewingInvoice.invoiceNumber}</DialogTitle>
               <DialogDescription>
                 Customer: <span className="font-medium text-foreground">{viewingInvoice.customerName}</span>
                 &nbsp;·&nbsp;
@@ -453,7 +427,7 @@ export function SalesContent() {
               </DialogDescription>
             </DialogHeader>
 
-            <div className="rounded-md border mt-2">
+            <div className="mt-2 overflow-hidden rounded-lg border">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -507,7 +481,7 @@ export function SalesContent() {
             <div className="flex justify-end">
               <Button asChild variant="outline">
                 <a href={`/print/invoice/${viewingInvoice.id}`} target="_blank">
-                  <Printer className="mr-2 h-4 w-4" />
+                  <Printer className="h-4 w-4" />
                   Print
                 </a>
               </Button>
