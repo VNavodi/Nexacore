@@ -75,7 +75,7 @@ export function CustomerDialog({ initial, onClose, onSaved }: CustomerDialogProp
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={isSaving}>
-              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
               Save Customer
             </Button>
           </DialogFooter>
