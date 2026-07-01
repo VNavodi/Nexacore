@@ -199,8 +199,6 @@ docker compose -p nexacore-e2e --env-file frontend/e2e/e2e.env down -v
 
 The last command deletes the test database. Run it before every new test, because the test needs an empty one.
 
-GitHub Actions runs all of these on every pull request ([ci.yml](.github/workflows/ci.yml)).
-
 ## Project structure
 
 ```text
